@@ -1,0 +1,26 @@
+import { evalGraph } from './graph'
+import { sampleTrack } from './tracks'
+import { ANIM_PROPS, type AnimProp, type Project, type Resolved, type SceneObject } from './types'
+
+export function evaluateObject(obj: SceneObject, t: number): Resolved {
+  const r = { visible: obj.visible } as Resolved
+  for (const p of ANIM_PROPS) r[p] = sampleTrack(obj.tracks[p], t, obj.base[p])
+  const g = evalGraph(obj.graph, t)
+  for (const [k, v] of Object.entries(g)) {
+    if (v === undefined) continue
+    if (k === 'scale') {
+      r.sx += v
+      r.sy += v
+      r.sz += v
+    } else r[k as AnimProp] += v
+  }
+  r.opacity = Math.min(1, Math.max(0, r.opacity))
+  r.fov = Math.min(170, Math.max(1, r.fov))
+  return r
+}
+
+export function evaluateScene(project: Project, t: number): Record<string, Resolved> {
+  const out: Record<string, Resolved> = {}
+  for (const o of project.objects) out[o.id] = evaluateObject(o, t)
+  return out
+}

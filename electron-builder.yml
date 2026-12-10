@@ -1,0 +1,29 @@
+appId: com.solohandcoder.orbitcut
+productName: Orbit Cut
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**
+  - package.json
+asarUnpack:
+  - node_modules/ffmpeg-static/**
+fileAssociations:
+  - ext: orbit
+    name: Orbit Cut Project
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: Orbit-Cut-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+linux:
+  target: [AppImage]
+publish:
+  provider: github
+  owner: SoloHandCoder
+  repo: orbit-cut
+  releaseType: release
