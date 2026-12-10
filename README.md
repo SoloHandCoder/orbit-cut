@@ -50,10 +50,11 @@ node tests/e2e/smoke.mjs image1.png image2.png ./out-e2e
 
 ## Releasing
 
-1. Bump `version` in `package.json`.
-2. Commit, then tag and push: `git tag v0.1.1 && git push origin main --tags`.
-3. The **Release** workflow builds `Orbit-Cut-Setup-<version>.exe` on Windows and publishes it to GitHub Releases.
-   Installed copies pick the update up automatically and offer to restart.
+1. Bump `version` in `package.json` (for example `npm version patch --no-git-tag-version`).
+2. Commit and push to `main`.
+3. The **Release** workflow sees the new version, builds `Orbit-Cut-Setup-<version>.exe` on Windows and
+   publishes it as release `v<version>`, creating the tag for you. Installed copies pick the update up
+   automatically and offer to restart.
 
 ## Repo rules
 
