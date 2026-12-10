@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useStore } from '../store'
+import { useSettings } from '../appSettings'
 import { exportSize, renderFrames, RESOLUTIONS, type ResolutionKey } from '../viewport/exporter'
 import type { Aspect } from '../core/types'
 
@@ -8,9 +9,11 @@ type Phase = { kind: 'setup' } | { kind: 'running'; done: number; total: number;
 export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element {
   const project = useStore((s) => s.project)
   const edit = useStore((s) => s.edit)
-  const [res, setRes] = useState<ResolutionKey>('1080p')
-  const [fps, setFps] = useState(project.fps)
-  const [quality, setQuality] = useState<'high' | 'standard'>('high')
+  const settings = useSettings((s) => s.settings)
+  const updateSettings = useSettings((s) => s.update)
+  const [res, setRes] = useState<ResolutionKey>(settings.exportRes)
+  const [fps, setFps] = useState(settings.exportFps)
+  const [quality, setQuality] = useState<'high' | 'standard'>(settings.exportQuality)
   const [phase, setPhase] = useState<Phase>({ kind: 'setup' })
   const stop = useRef(false)
   const { width, height } = exportSize(project.aspect, res)
@@ -46,6 +49,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
       } else {
         await window.api.exportFinish()
         setPhase({ kind: 'done', path, secs: (performance.now() - started) / 1000 })
+        if (useSettings.getState().settings.revealAfterExport) window.api.showItem(path)
       }
     } catch (e) {
       await window.api.exportCancel().catch(() => {})
@@ -99,6 +103,10 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
               {width}×{height}, {project.duration}s, {frames} frames{project.clips.some((c) => !c.muted) ? ', with audio' : ''}.
               Every frame is rendered in full, so the video never stutters.
             </p>
+            <label className="check">
+              <input type="checkbox" checked={settings.revealAfterExport} onChange={(e) => updateSettings({ revealAfterExport: e.target.checked })} />
+              Open the folder when it's done
+            </label>
             <div className="row buttons end">
               <button onClick={onClose}>Cancel</button>
               <button className="accent" onClick={run}>Export…</button>

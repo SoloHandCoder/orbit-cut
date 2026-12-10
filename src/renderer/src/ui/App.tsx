@@ -8,6 +8,10 @@ import { Inspector } from './Inspector'
 import { Timeline } from './Timeline'
 import { ExportDialog } from './ExportDialog'
 import { UpdateBanner } from './UpdateBanner'
+import { SettingsDialog } from './settings/SettingsDialog'
+import { Welcome } from './Welcome'
+import { startSettingsSync } from '../appSettings'
+import { startLifecycle } from '../lifecycle'
 import { Viewport } from '../viewport/Viewport'
 import { ViewportBoundary } from '../viewport/ViewportBoundary'
 
@@ -36,8 +40,21 @@ export function App(): JSX.Element {
   useEffect(() => startMainSync(), [])
   useEffect(() => startPlaybackSync(), [])
 
+  useEffect(() => startLifecycle(), [])
+
   useEffect(() => {
-    window.api.initialFile().then((f) => f && useStore.getState().openJson(f.json, f.path))
+    let live = true
+    ;(async () => {
+      const settings = await startSettingsSync()
+      if (!live) return
+      useStore.setState({ autoKey: settings.autoKeyOnStart })
+      const f = await window.api.initialFile()
+      if (f) useStore.getState().openJson(f.json, f.path)
+      else if (settings.showWelcome || (await window.api.peekRecovery())) useStore.setState({ welcomeOpen: true })
+    })()
+    return () => {
+      live = false
+    }
   }, [])
 
   useEffect(() => {
@@ -47,6 +64,9 @@ export function App(): JSX.Element {
       const s = useStore.getState()
       const mod = e.ctrlKey || e.metaKey
       const k = e.key.toLowerCase()
+      if (mod && k === ',') { e.preventDefault(); s.set({ settingsOpen: s.settingsOpen ? null : 'general' }); return }
+      if (s.settingsOpen || s.welcomeOpen || s.exporting) return
+      if (!mod && e.key === '?') { s.set({ settingsOpen: 'shortcuts' }); return }
       if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) s.redo(); else s.undo() }
       else if (mod && k === 'y') { e.preventDefault(); s.redo() }
       else if (mod && k === 's') { e.preventDefault(); s.save(e.shiftKey) }
@@ -63,6 +83,9 @@ export function App(): JSX.Element {
       else if (k === 'arrowleft') s.setTime(s.time - 1 / s.project.fps)
       else if (k === 'arrowright') s.setTime(s.time + 1 / s.project.fps)
       else if (k === 't') s.addText()
+      else if (k === ',') s.jumpToKey(-1)
+      else if (k === '.') s.jumpToKey(1)
+      else if (k === 'f2' && s.selectedId) s.set({ renamingId: s.selectedId })
       else if (k === 'w') s.set({ gizmo: 'translate' })
       else if (k === 'e') s.set({ gizmo: 'rotate' })
       else if (k === 'r') s.set({ gizmo: 'scale' })
@@ -83,7 +106,10 @@ export function App(): JSX.Element {
     setDragOver(false)
     const files = [...e.dataTransfer.files]
     const orbit = files.find((f) => f.name.toLowerCase().endsWith('.orbit'))
-    if (orbit) return useStore.getState().openJson(await orbit.text(), null)
+    if (orbit) {
+      if (await useStore.getState().confirmLeave()) useStore.getState().openJson(await orbit.text(), null)
+      return
+    }
     const s = useStore.getState()
     const imgs = await Promise.all(files.filter((f) => IMG_EXT.test(f.name)).map(readAsDataUrl))
     if (imgs.length) await s.addImages(imgs)
@@ -100,7 +126,11 @@ export function App(): JSX.Element {
   return (
     <div
       className={`app ${dragOver ? 'drag' : ''}`}
-      onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDragOver(true)
+      }}
       onDragLeave={(e) => e.currentTarget === e.target && setDragOver(false)}
       onDrop={onDrop}
     >
@@ -117,7 +147,9 @@ export function App(): JSX.Element {
         <Timeline />
       </div>
       {exportOpen && <ExportDialog onClose={() => setExportOpen(false)} />}
-      {toast && <div className="toast">{toast}</div>}
+      <SettingsDialog />
+      <Welcome />
+      {toast && <div className="toast" role="status">{toast}</div>}
       {dragOver && <div className="drop-hint">Drop images, audio or fonts</div>}
     </div>
   )

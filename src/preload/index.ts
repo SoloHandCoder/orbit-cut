@@ -1,4 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { Settings, SettingsPatch } from '../shared/settings'
+import type { RecoveryMeta, UpdateState } from '../shared/ipc'
+
+const listen = <T>(channel: string, cb: (v: T) => void): (() => void) => {
+  const h = (_: unknown, v: T): void => cb(v)
+  ipcRenderer.on(channel, h)
+  return () => ipcRenderer.removeListener(channel, h)
+}
 
 export type RelayMsg = { type: string; [k: string]: unknown }
 
@@ -30,13 +38,30 @@ const api = {
     ipcRenderer.on('relay', h)
     return () => ipcRenderer.removeListener('relay', h)
   },
-  checkUpdate: (): Promise<string> => ipcRenderer.invoke('update:check'),
+  checkUpdate: (): Promise<UpdateState> => ipcRenderer.invoke('update:check'),
+  updateState: (): Promise<UpdateState> => ipcRenderer.invoke('update:state'),
+  downloadUpdate: (): Promise<void> => ipcRenderer.invoke('update:download'),
   installUpdate: (): Promise<void> => ipcRenderer.invoke('update:install'),
-  onUpdate: (cb: (s: { status: string; info?: Record<string, unknown> }) => void): (() => void) => {
-    const h = (_: unknown, s: { status: string; info?: Record<string, unknown> }): void => cb(s)
-    ipcRenderer.on('update:status', h)
-    return () => ipcRenderer.removeListener('update:status', h)
-  }
+  openReleases: (): Promise<void> => ipcRenderer.invoke('update:releases'),
+  onUpdate: (cb: (s: UpdateState) => void): (() => void) => listen('update:status', cb),
+
+  getSettings: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),
+  setSettings: (patch: SettingsPatch): Promise<Settings> => ipcRenderer.invoke('settings:set', patch),
+  onSettings: (cb: (s: Settings) => void): (() => void) => listen('settings:changed', cb),
+  removeRecent: (path: string): Promise<Settings> => ipcRenderer.invoke('recent:remove', path),
+  clearRecent: (): Promise<Settings> => ipcRenderer.invoke('recent:clear'),
+  openPath: (path: string): Promise<{ path: string; json: string } | null> => ipcRenderer.invoke('project:openPath', path),
+  onOpenFile: (cb: (path: string) => void): (() => void) => listen('app:openFile', cb),
+
+  writeRecovery: (a: { json: string; name: string; path: string | null }): Promise<void> => ipcRenderer.invoke('recovery:write', a),
+  peekRecovery: (): Promise<RecoveryMeta | null> => ipcRenderer.invoke('recovery:peek'),
+  readRecovery: (): Promise<string | null> => ipcRenderer.invoke('recovery:read'),
+  clearRecovery: (): Promise<void> => ipcRenderer.invoke('recovery:clear'),
+
+  setDirty: (dirty: boolean): void => ipcRenderer.send('app:dirty', dirty),
+  confirmDiscard: (name: string): Promise<'save' | 'discard' | 'cancel'> => ipcRenderer.invoke('app:confirmDiscard', name),
+  onSaveThenClose: (cb: () => void): (() => void) => listen('app:saveThenClose', cb),
+  closeNow: (): Promise<void> => ipcRenderer.invoke('app:closeNow')
 }
 
 export type Api = typeof api

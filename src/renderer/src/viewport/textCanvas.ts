@@ -16,8 +16,12 @@ export function ensureFont(style: TextStyle, fonts: Record<string, FontAsset>): 
   if (!p) {
     p = (async () => {
       if (asset && ![...document.fonts].some((f) => f.family === family)) {
-        const face = new FontFace(family, `url(${asset.dataUrl})`)
-        document.fonts.add(await face.load())
+        try {
+          const face = new FontFace(family, `url(${asset.dataUrl})`)
+          document.fonts.add(await face.load())
+        } catch {
+          // A broken font file falls back to the system font instead of breaking the text.
+        }
       }
       await document.fonts.load(cssFont(style, family, 40)).catch(() => {})
     })()

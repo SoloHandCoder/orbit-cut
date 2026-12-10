@@ -5,6 +5,12 @@ import type { Ease, Keyframe } from './types'
 
 export const TIME_EPS = 1e-4
 
+let newKeyEase: Ease = DEFAULT_EASE
+/** Speed curve that brand-new keyframes start with (a user setting). */
+export function setNewKeyEase(e: Ease): void {
+  newKeyEase = e
+}
+
 /** Value of a keyframe track at time t. Clamps outside the keyed range; never NaN. */
 export function sampleTrack(keys: Keyframe[] | undefined, t: number, fallback: number): number {
   if (!keys || keys.length === 0) return fallback
@@ -28,7 +34,7 @@ export function setKey(keys: Keyframe[] | undefined, t: number, v: number, ease?
     list[idx] = { ...list[idx], v, ease: ease ?? list[idx].ease }
     return list
   }
-  list.push({ id: uid('k'), t, v, ease: ease ?? DEFAULT_EASE })
+  list.push({ id: uid('k'), t, v, ease: ease ?? newKeyEase })
   return list.sort((a, b) => a.t - b.t)
 }
 

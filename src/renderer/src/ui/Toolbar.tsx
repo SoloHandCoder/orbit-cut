@@ -20,6 +20,7 @@ export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
       </div>
 
       <nav className="tb-group" aria-label="File">
+        <button className="icon-btn" onClick={() => s.set({ welcomeOpen: true })} title="Start screen: templates and recent projects"><Icon name="home" /></button>
         <button className="icon-btn" onClick={s.newFile} title="New project (Ctrl+N)"><Icon name="file" /></button>
         <button className="icon-btn" onClick={s.open} title="Open project (Ctrl+O)"><Icon name="folder" /></button>
         <button className="icon-btn" onClick={() => s.save()} title="Save (Ctrl+S)"><Icon name="save" /></button>
@@ -53,13 +54,14 @@ export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
       </nav>
 
       <div className="spacer" />
-      <div className="doc-title" title={s.filePath ?? 'Not saved yet'}>
+      <div className="doc-title" title={`${s.filePath ?? 'Not saved yet'}${s.dirty && s.lastAutosave ? `\nRecovery copy autosaved ${new Date(s.lastAutosave).toLocaleTimeString()}` : ''}`}>
         {s.project.name}
         {s.dirty && <span className="dirty" title="Unsaved changes" />}
       </div>
       <button className={`tb-btn ${s.scriptingOpen ? 'on' : ''}`} onClick={() => window.api.openScripting()} title="Open the scripting window (Ctrl+K)">
         <Icon name="nodes" /> Scripting
       </button>
+      <button className="icon-btn" onClick={() => s.set({ settingsOpen: 'general' })} title="Settings (Ctrl+,)" aria-label="Settings"><Icon name="settings" /></button>
       <button className="tb-btn primary" onClick={onExport} title="Export MP4 (Ctrl+E)"><Icon name="export" /> Export</button>
     </header>
   )

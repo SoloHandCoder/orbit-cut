@@ -1,16 +1,27 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
+import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
+import { mkdtemp, readFile, rename, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
+import { readFileSync } from 'fs'
 import { basename, extname, join } from 'path'
 import { audibleClips, buildAudioFilter, type MixInput } from '../renderer/src/core/audioMix'
 import type { AudioClip } from '../renderer/src/core/types'
 import { Encoder } from './ffmpeg'
 import { setupUpdater } from './updater'
+import { addRecent, flushSettings, getSettings, setupSettingsIpc, updateSettings } from './settings'
+import { clearRecovery, setupRecoveryIpc } from './recovery'
 
 let win: BrowserWindow | null = null
 let scriptWin: BrowserWindow | null = null
 let encoder: Encoder | null = null
 let exportTmp: string | null = null
+let mainDirty = false
+let forceClose = false
+
+// Tests run with their own settings folder so they never touch a real install's.
+if (process.env.ORBIT_USER_DATA) app.setPath('userData', process.env.ORBIT_USER_DATA)
+
+setupSettingsIpc()
+setupRecoveryIpc()
 
 const AUDIO_MIME: Record<string, string> = {
   '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.flac': 'audio/flac', '.opus': 'audio/ogg'
@@ -71,18 +82,60 @@ ipcMain.on('relay:toMain', (_e, msg) => {
   if (win && !win.isDestroyed()) win.webContents.send('relay', msg)
 })
 
+/** Saved window position, if it still lands on a connected screen. */
+function savedBounds(): { x?: number; y?: number; width: number; height: number; maximized: boolean } {
+  const w = getSettings().window
+  const fallback = { width: 1500, height: 920, maximized: false }
+  if (!w) return fallback
+  if (w.x === undefined || w.y === undefined) return { width: w.width, height: w.height, maximized: w.maximized }
+  const visible = screen.getAllDisplays().some(({ workArea: a }) =>
+    w.x! < a.x + a.width - 80 && w.x! + w.width > a.x + 80 && w.y! >= a.y - 10 && w.y! < a.y + a.height - 80)
+  return visible ? w : { width: w.width, height: w.height, maximized: w.maximized }
+}
+
+function rememberBounds(w: BrowserWindow): void {
+  const maximized = w.isMaximized()
+  const b = maximized ? w.getNormalBounds() : w.getBounds()
+  updateSettings({ window: { ...b, maximized } })
+}
+
 function createWindow(): void {
+  const b = savedBounds()
   win = new BrowserWindow({
-    width: 1500, height: 920, minWidth: 1000, minHeight: 640, show: false,
+    x: b.x, y: b.y, width: b.width, height: b.height, minWidth: 1000, minHeight: 640, show: false,
     backgroundColor: '#0b0c14', title: 'Orbit Cut', autoHideMenuBar: true,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false }
   })
-  win.on('ready-to-show', () => win?.show())
+  win.on('ready-to-show', () => {
+    if (b.maximized) win?.maximize()
+    win?.show()
+  })
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url)
     return { action: 'deny' }
   })
   loadRenderer(win)
+  win.on('close', (e) => {
+    if (!win) return
+    rememberBounds(win)
+    if (forceClose || !mainDirty) return
+    e.preventDefault()
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'question',
+      buttons: ['Save', "Don't save", 'Cancel'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+      title: 'Orbit Cut',
+      message: 'Save changes before closing?',
+      detail: 'Your changes will be lost if you don\'t save them.'
+    })
+    if (choice === 0) win.webContents.send('app:saveThenClose')
+    else if (choice === 1) {
+      forceClose = true
+      clearRecovery().finally(() => win?.close())
+    }
+  })
   win.on('closed', () => {
     win = null
     scriptWin?.close()
@@ -90,12 +143,51 @@ function createWindow(): void {
   setupUpdater(win)
 }
 
-ipcMain.handle('app:version', () => app.getVersion())
+/** Asked before replacing unsaved work with another project. */
+ipcMain.handle('app:confirmDiscard', async (_e, name: string): Promise<'save' | 'discard' | 'cancel'> => {
+  if (!win) return 'cancel'
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question', buttons: ['Save', "Don't save", 'Cancel'], defaultId: 0, cancelId: 2, noLink: true,
+    title: 'Orbit Cut', message: `Save changes to "${name}"?`, detail: 'Your changes will be lost if you don\'t save them.'
+  })
+  return (['save', 'discard', 'cancel'] as const)[response] ?? 'cancel'
+})
+
+ipcMain.on('app:dirty', (_e, dirty: boolean) => {
+  mainDirty = dirty
+})
+ipcMain.handle('app:closeNow', () => {
+  forceClose = true
+  win?.close()
+})
+
+/** In development Electron reports its own version, so read ours from package.json. */
+const appVersion = (): string => {
+  if (app.isPackaged) return app.getVersion()
+  try {
+    return JSON.parse(readFileSync(join(__dirname, '../../package.json'), 'utf8')).version
+  } catch {
+    return app.getVersion()
+  }
+}
+ipcMain.handle('app:version', () => appVersion())
 ipcMain.handle('app:initialFile', async () => {
   const f = initialFile()
   if (!f) return null
   try {
-    return { path: f, json: await readFile(f, 'utf8') }
+    const json = await readFile(f, 'utf8')
+    addRecent(f, basename(f, extname(f)))
+    return { path: f, json }
+  } catch {
+    return null
+  }
+})
+
+ipcMain.handle('project:openPath', async (_e, path: string) => {
+  try {
+    const json = await readFile(path, 'utf8')
+    addRecent(path, basename(path, extname(path)))
+    return { path, json }
   } catch {
     return null
   }
@@ -104,7 +196,10 @@ ipcMain.handle('app:initialFile', async () => {
 ipcMain.handle('project:open', async () => {
   const r = await dialog.showOpenDialog(win!, { filters: [{ name: 'Orbit Cut project', extensions: ['orbit'] }], properties: ['openFile'] })
   if (r.canceled || !r.filePaths[0]) return null
-  return { path: r.filePaths[0], json: await readFile(r.filePaths[0], 'utf8') }
+  const path = r.filePaths[0]
+  const json = await readFile(path, 'utf8')
+  addRecent(path, basename(path, extname(path)))
+  return { path, json }
 })
 
 ipcMain.handle('project:save', async (_e, a: { path?: string | null; json: string; name: string }) => {
@@ -114,7 +209,9 @@ ipcMain.handle('project:save', async (_e, a: { path?: string | null; json: strin
     if (r.canceled || !r.filePath) return null
     path = r.filePath
   }
-  await writeFile(path, a.json, 'utf8')
+  await writeFile(path + '.tmp', a.json, 'utf8')
+  await rename(path + '.tmp', path)
+  addRecent(path, basename(path, extname(path)))
   return path
 })
 
@@ -210,15 +307,17 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) app.quit()
 else {
-  app.on('second-instance', () => {
-    if (win) {
-      if (win.isMinimized()) win.restore()
-      win.focus()
-    }
+  app.on('second-instance', (_e, argv) => {
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.focus()
+    // Double-clicking a .orbit file while the app is open opens it here.
+    const f = argv.slice(1).find((a) => a.toLowerCase().endsWith('.orbit'))
+    if (f) win.webContents.send('app:openFile', f)
   })
   app.whenReady().then(createWindow)
   app.on('window-all-closed', () => {
     encoder?.cancel()
-    app.quit()
+    flushSettings().finally(() => app.quit())
   })
 }

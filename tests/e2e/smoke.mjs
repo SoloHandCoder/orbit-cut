@@ -7,7 +7,8 @@ const req = createRequire(import.meta.url)
 let pw
 try { pw = req('playwright') } catch { pw = req(execSync('npm root -g').toString().trim() + '/playwright') }
 const electron = pw._electron
-import { readFileSync } from 'fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 
 const [img1, img2, outDir, audioFile] = process.argv.slice(2)
@@ -16,7 +17,10 @@ const toDataUrl = (p) => `data:image/png;base64,${readFileSync(p).toString('base
 
 // APP_EXE=path/to/packaged/app tests the packaged build instead of out/.
 const exe = process.env.APP_EXE ? resolve(process.env.APP_EXE) : req(resolve('node_modules/electron'))
-const app = await electron.launch({ executablePath: exe, args: [...(process.env.APP_EXE ? [] : [resolve('out/main/index.js')]), '--no-sandbox', ...(process.env.SOFTWARE_GL ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : [])], cwd: resolve('.') })
+// A throwaway settings folder with the start screen off, so the test starts in the editor.
+const userData = mkdtempSync(join(tmpdir(), 'orbit-e2e-'))
+writeFileSync(join(userData, 'settings.json'), JSON.stringify({ showWelcome: false }))
+const app = await electron.launch({ env: { ...process.env, ORBIT_USER_DATA: userData }, executablePath: exe, args: [...(process.env.APP_EXE ? [] : [resolve('out/main/index.js')]), '--no-sandbox', ...(process.env.SOFTWARE_GL ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : [])], cwd: resolve('.') })
 const page = await app.firstWindow()
 const errors = []
 page.on('pageerror', (e) => errors.push(String(e)))
@@ -166,4 +170,7 @@ console.log('export streams:', info.split('\n').filter((l) => /Stream|Duration/.
 if (audioFile && !/Audio: aac/.test(info)) throw new Error('export has no audio track')
 await shot(page, '07-export-done')
 console.log('errors:', JSON.stringify(errors, null, 1))
+// Mark the project clean so closing doesn't stop at the "Save changes?" prompt.
+await page.evaluate(() => window.__orbit.setState({ dirty: false }))
+await page.waitForTimeout(200)
 await app.close()

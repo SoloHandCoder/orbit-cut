@@ -11,6 +11,9 @@ import { applyAll } from './registry'
 import { ASPECT_RATIO } from './applyTransform'
 import { setExportContext } from './exporter'
 import { playbackTick } from '../audio/playback'
+import { useSettings } from '../appSettings'
+
+const DPR = { full: [1, 2], balanced: [1, 1.25], fast: [0.75, 0.75] } as const
 
 const R2D = 180 / Math.PI
 const freeCam = new THREE.PerspectiveCamera(45, 1, 0.05, 2000)
@@ -51,6 +54,8 @@ function Gizmo(): JSX.Element | null {
   const view = useStore((s) => s.view)
   const objects = useStore((s) => s.project.objects)
   const isCam = useStore((s) => s.selectedId === s.project.cameraId)
+  const moveSnap = useSettings((s) => s.settings.moveSnap)
+  const rotateSnap = useSettings((s) => s.settings.rotateSnap)
   const [target, setTarget] = useState<THREE.Object3D | undefined>()
   useEffect(() => {
     // Mesh refs register in child effects; pick them up on the next frame.
@@ -86,6 +91,9 @@ function Gizmo(): JSX.Element | null {
       object={target}
       mode={isCam ? 'translate' : mode}
       size={0.8}
+      translationSnap={moveSnap > 0 ? moveSnap : null}
+      rotationSnap={rotateSnap > 0 ? (rotateSnap * Math.PI) / 180 : null}
+      scaleSnap={moveSnap > 0 ? moveSnap : null}
       onMouseDown={() => useStore.getState().beginEdit()}
       onObjectChange={onChange}
     />
@@ -98,6 +106,9 @@ export function Viewport(): JSX.Element {
   const bg = useStore((s) => s.project.background)
   const exporting = useStore((s) => s.exporting)
   const set = useStore((s) => s.set)
+  const showGrid = useSettings((s) => s.settings.showGrid)
+  const guides = useSettings((s) => s.settings.framingGuides)
+  const quality = useSettings((s) => s.settings.previewQuality)
   const wrap = useRef<HTMLDivElement>(null)
   const ratio = ASPECT_RATIO[aspect]
   const style = useMemo(
@@ -110,7 +121,7 @@ export function Viewport(): JSX.Element {
       <div className={`viewport-frame ${view}`} style={style}>
         <Canvas
           flat
-          dpr={[1, 2]}
+          dpr={[...DPR[quality]] as [number, number]}
           gl={{ antialias: true, preserveDrawingBuffer: true }}
           camera={freeCam}
           onPointerMissed={(e) => e.button === 0 && set({ selectedId: null })}
@@ -120,7 +131,7 @@ export function Viewport(): JSX.Element {
           <ambientLight intensity={0.7} />
           <directionalLight position={[5, 8, 6]} intensity={2.2} />
           <directionalLight position={[-6, 3, -4]} intensity={0.6} color="#9db4ff" />
-          {view === 'free' && (
+          {view === 'free' && showGrid && (
             <Grid args={[40, 40]} cellSize={0.5} sectionSize={2.5} cellColor="#262a40" sectionColor="#3b4266" fadeDistance={45} infiniteGrid layers={HELPER_LAYER} position={[0, -0.001, 0]} />
           )}
           <SceneObjects showHelpers={view === 'free' && !exporting} />
@@ -129,6 +140,12 @@ export function Viewport(): JSX.Element {
           <CameraSwitch />
           <Driver />
         </Canvas>
+        {view === 'camera' && guides && !exporting && (
+          <div className="guides" aria-hidden>
+            <i className="v1" /><i className="v2" /><i className="h1" /><i className="h2" />
+            <b className="safe" />
+          </div>
+        )}
       </div>
       <div className="viewport-badge">{view === 'camera' ? `Camera view, ${aspect}` : 'Free view'}</div>
     </div>

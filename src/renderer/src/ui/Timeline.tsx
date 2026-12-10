@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useSettings } from '../appSettings'
 import { useStore, type KeySel } from '../store'
 import { PROP_LABELS, type AnimProp, type SceneObject } from '../core/types'
 import { CurveEditor } from './CurveEditor'
@@ -24,6 +25,19 @@ export function Timeline(): JSX.Element {
   const { set, setTime, beginEdit, moveKey } = useStore.getState()
   const [pps, setPps] = useState(120)
   const lane = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // Ctrl + scroll zooms the timeline (a native listener so it can stop the page zooming instead).
+    const el = scroller.current
+    if (!el) return
+    const onWheel = (e: WheelEvent): void => {
+      if (!e.ctrlKey) return
+      e.preventDefault()
+      setPps((v) => Math.max(20, Math.min(400, Math.round(v * (e.deltaY < 0 ? 1.15 : 1 / 1.15)))))
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
   const dur = project.duration
   const width = Math.max(dur * pps + 40, 300)
 
@@ -56,7 +70,12 @@ export function Timeline(): JSX.Element {
         moved = true
         beginEdit()
       }
-      moveKey(sel, snap(Math.max(0, Math.min(dur, t0 + (m.clientX - x0) / pps))))
+      let t = Math.max(0, Math.min(dur, t0 + (m.clientX - x0) / pps))
+      // Snap to whole frames (setting; hold Alt to drag freely), and pull toward the playhead.
+      if (useSettings.getState().settings.keySnap && !m.altKey) t = snap(t)
+      const head = useStore.getState().time
+      if (!m.altKey && Math.abs(t - head) * pps < 6) t = head
+      moveKey(sel, t)
     }
     const up = (): void => {
       window.removeEventListener('pointermove', move)
@@ -96,7 +115,7 @@ export function Timeline(): JSX.Element {
           <span className="muted">Zoom</span>
           <input type="range" min={20} max={400} value={pps} onChange={(e) => setPps(+e.target.value)} />
         </div>
-        <div className="tl-scroll">
+        <div className="tl-scroll" ref={scroller}>
           <div className="tl-grid" style={{ width: LABEL_W + width }}>
             <div className="tl-ruler" style={{ paddingLeft: LABEL_W }}>
               <div className="tl-lane" ref={lane} style={{ width }} onPointerDown={scrub}>

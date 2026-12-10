@@ -4,7 +4,8 @@
 // Without a GPU (CI/containers) run under xvfb-run with SOFTWARE_GL=1.
 import { createRequire } from 'module'
 import { execFileSync, execSync } from 'child_process'
-import { mkdirSync, readFileSync, readdirSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 
 const req = createRequire(import.meta.url)
@@ -20,7 +21,10 @@ const gl = process.env.SOFTWARE_GL ? ['--use-gl=angle', '--use-angle=swiftshader
 const W = 1440, H = 880
 
 async function launch(scale, record) {
+  const userData = mkdtempSync(join(tmpdir(), 'orbit-media-'))
+  writeFileSync(join(userData, 'settings.json'), JSON.stringify({ showWelcome: false }))
   const app = await pw._electron.launch({
+    env: { ...process.env, ORBIT_USER_DATA: userData },
     executablePath: req(resolve('node_modules/electron')),
     args: [resolve('out/main/index.js'), '--no-sandbox', `--force-device-scale-factor=${scale}`, ...gl],
     ...(record ? { recordVideo: { dir: videoDir, size: { width: W, height: H } } } : {})
@@ -30,6 +34,12 @@ async function launch(scale, record) {
   await page.waitForSelector('.toolbar')
   await page.waitForTimeout(500)
   return { app, page }
+}
+
+async function closeClean(app, page) {
+  await page.evaluate(() => window.__orbit.setState({ dirty: false }))
+  await page.waitForTimeout(200)
+  await app.close()
 }
 
 async function buildDemo(page) {
@@ -141,7 +151,7 @@ const gif = (input, output, { start = 0, dur, width, fps }) =>
   await shot('export.png')
   await page.click('.modal >> text=Export…')
   await page.waitForSelector('text=Exported in', { timeout: 300000 })
-  await app.close()
+  await closeClean(app, page)
   gif(mp4, join(outDir, 'demo.gif'), { width: 720, fps: 20 })
 }
 
@@ -157,6 +167,8 @@ const gif = (input, output, { start = 0, dur, width, fps }) =>
   await page.waitForTimeout(6500)
   await page.evaluate(() => window.__orbit.getState().set({ playing: false }))
   const lead = (t0 - (await page.evaluate(() => performance.timeOrigin))) / 1000
+  await page.evaluate(() => window.__orbit.setState({ dirty: false }))
+  await page.waitForTimeout(200)
   await page.close()
   await app.close()
   const webm = readdirSync(videoDir).find((f) => f.endsWith('.webm'))

@@ -76,10 +76,31 @@ encoded with H.264 by a bundled ffmpeg, so the video never stutters, and the aud
 
 <img src="docs/media/export.png" alt="Export dialog">
 
+### Start screen
+Opens with your recent projects and four starting points: Blank, Title intro, Kinetic words and Product spin.
+If Orbit Cut ever closes before you saved, the start screen offers to restore the autosaved copy.
+
+<img src="docs/media/welcome.png" alt="Start screen with templates and recent projects">
+
+### Settings
+Open with the gear in the toolbar or Ctrl+,.
+
+- **Updates**: check now, check on start, download automatically, and a link to the release notes.
+- **General**: autosave interval, the start screen, and clearing recent projects.
+- **Editor**: the speed curve new keyframes start with, auto-key, snapping for keyframes, moving and rotating,
+  the floor grid, and rule-of-thirds guides in camera view.
+- **Export**: the resolution, frame rate and quality the export window starts with, and opening the folder when done.
+- **Performance**: preview quality for slower computers (exports are always full quality).
+- **Shortcuts**: every keyboard shortcut. Press ? to jump straight there.
+
+<img src="docs/media/settings.png" alt="Settings window on the Updates page">
+
 ### Also
 - Projects save as `.orbit` files with images, fonts and audio embedded.
 - Undo and redo for everything.
-- Updates itself from this repo's GitHub Releases.
+- Asks before closing or switching projects with unsaved changes.
+- Remembers the window's size and position.
+- Double-click a name in the scene list to rename it, and drag to reorder.
 
 ## Shortcuts
 
@@ -90,6 +111,10 @@ encoded with H.264 by a bundled ffmpeg, so the video never stutters, and the aud
 | W / E / R | Move / rotate / scale |
 | C | Toggle camera view |
 | T | Add text |
+| , / . | Previous / next keyframe |
+| F2 | Rename selected |
+| ? | Show all shortcuts |
+| Ctrl+, | Settings |
 | Delete | Delete selected keyframe or object |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
 | Ctrl+S / Ctrl+O / Ctrl+N | Save / open / new |
@@ -113,6 +138,12 @@ End-to-end smoke test (launches the app, builds a scene, exports a video):
 ```bash
 npm run build
 node tests/e2e/smoke.mjs image1.png image2.png ./out-e2e [sound.mp3]
+```
+
+Start screen, settings, recent projects, crash recovery and the close prompt:
+
+```bash
+node tests/e2e/settings.mjs ./out-e2e-settings
 ```
 
 Regenerate the screenshots and GIFs in `docs/media` (needs a build first):

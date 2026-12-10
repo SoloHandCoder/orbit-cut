@@ -5,8 +5,10 @@ import { audio } from './audio/engine'
 import { removeKeyAt, sampleTrack, setKey, moveKey as moveK, TIME_EPS } from './core/tracks'
 import { uid } from './core/ids'
 import { evaluateObject } from './core/evaluate'
+import { fromTemplate, type TemplateId } from './core/templates'
 import type { AnimProp, AudioClip, Ease, ImageAsset, NodeGraph, ObjectKind, Project, SceneObject, SoundAsset, TextStyle } from './core/types'
 
+export type SettingsSection = 'updates' | 'general' | 'editor' | 'export' | 'performance' | 'shortcuts' | 'about'
 export type GizmoMode = 'translate' | 'rotate' | 'scale'
 export interface KeySel { objId: string; prop: AnimProp; keyId: string }
 
@@ -26,6 +28,11 @@ interface State {
   scriptingOpen: boolean
   exporting: boolean
   toast: string | null
+  lastAutosave: number | null
+  welcomeOpen: boolean
+  settingsOpen: SettingsSection | null
+  shortcutsOpen: boolean
+  renamingId: string | null
   past: Project[]
   future: Project[]
 
@@ -47,6 +54,10 @@ interface State {
   removeClip: (id: string) => void
   fitDurationToAudio: () => void
   removeSelected: () => void
+  /** Move an object to a new index in the scene list. */
+  reorderObject: (id: string, to: number) => void
+  /** Jump the playhead to the previous (-1) or next (1) keyframe of the selection, or of everything. */
+  jumpToKey: (dir: -1 | 1) => void
   duplicateSelected: () => void
   applyTransition: (kind: TransitionKind, duration: number) => void
   setKeyEase: (sel: KeySel, ease: Ease) => void
@@ -56,14 +67,20 @@ interface State {
   setGraph: (id: string, g: NodeGraph, history?: boolean) => void
   setTime: (t: number) => void
   set: (p: Partial<State>) => void
-  newFile: () => void
+  newFile: () => Promise<void>
   open: () => Promise<void>
-  openJson: (json: string, path: string | null) => void
+  openJson: (json: string, path: string | null, opts?: { dirty?: boolean }) => boolean
+  openPath: (path: string) => Promise<boolean>
+  newFromTemplate: (id: TemplateId) => Promise<void>
+  /** If there are unsaved changes, ask to save them. False means the user cancelled. */
+  confirmLeave: () => Promise<boolean>
   save: (as?: boolean) => Promise<void>
   flash: (msg: string) => void
 }
 
 const MAX_HISTORY = 120
+/** Editor state reset whenever a different project is loaded. */
+const FRESH = { selectedId: null, selectedKey: null, selectedClipId: null, time: 0, playing: false, past: [], future: [] }
 const keyTime = (t: number): number => Math.round(t * 1000) / 1000
 
 function loadImageSize(dataUrl: string): Promise<{ width: number; height: number }> {
@@ -91,6 +108,11 @@ export const useStore = create<State>()((set, get) => ({
   scriptingOpen: false,
   exporting: false,
   toast: null,
+  lastAutosave: null,
+  welcomeOpen: false,
+  settingsOpen: null,
+  shortcutsOpen: false,
+  renamingId: null,
   past: [],
   future: [],
 
@@ -297,27 +319,68 @@ export const useStore = create<State>()((set, get) => ({
     set({ selectedKey: null })
   },
 
+  reorderObject: (id, to) =>
+    get().edit((p) => {
+      const from = p.objects.findIndex((o) => o.id === id)
+      if (from < 0) return p
+      const objects = [...p.objects]
+      const [o] = objects.splice(from, 1)
+      objects.splice(Math.max(0, Math.min(objects.length, to > from ? to - 1 : to)), 0, o)
+      return objects.every((x, i) => x === p.objects[i]) ? p : { ...p, objects }
+    }),
+
+  jumpToKey: (dir) => {
+    const s = get()
+    const objs = s.selectedId ? s.project.objects.filter((o) => o.id === s.selectedId) : s.project.objects
+    const times = [...new Set(objs.flatMap((o) => Object.values(o.tracks).flatMap((k) => (k ?? []).map((x) => x.t))))].sort((a, b) => a - b)
+    const eps = 1e-3
+    const t = dir > 0 ? times.find((x) => x > s.time + eps) : [...times].reverse().find((x) => x < s.time - eps)
+    if (t !== undefined) set({ time: t, playing: false })
+  },
+
   setGraph: (id, g, history = true) => get().updateObject(id, (o) => ({ ...o, graph: g }), history),
 
   setTime: (t) => set((s) => ({ time: Math.min(Math.max(0, t), s.project.duration) })),
   set: (p) => set(p),
 
-  newFile: () => {
-    if (get().dirty && !confirm('Discard unsaved changes?')) return
-    set({ project: newProject(), filePath: null, dirty: false, selectedId: null, selectedKey: null, selectedClipId: null, time: 0, past: [], future: [] })
+  newFile: () => get().newFromTemplate('blank'),
+  confirmLeave: async () => {
+    if (!get().dirty) return true
+    const answer = await window.api.confirmDiscard(get().project.name)
+    if (answer === 'cancel') return false
+    if (answer === 'save') {
+      await get().save()
+      return !get().dirty
+    }
+    return true
+  },
+  newFromTemplate: async (id) => {
+    if (!(await get().confirmLeave())) return
+    set({ ...FRESH, project: fromTemplate(id), filePath: null, dirty: false, welcomeOpen: false })
   },
   open: async () => {
-    if (get().dirty && !confirm('Discard unsaved changes?')) return
+    if (!(await get().confirmLeave())) return
     const r = await window.api.openProject()
     if (r) get().openJson(r.json, r.path)
   },
-  openJson: (json, path) => {
+  openPath: async (path) => {
+    if (!(await get().confirmLeave())) return false
+    const r = await window.api.openPath(path)
+    if (!r) {
+      get().flash("Couldn't open that file. It may have been moved or deleted.")
+      return false
+    }
+    return get().openJson(r.json, r.path)
+  },
+  openJson: (json, path, opts) => {
     try {
       const p = parseProject(json)
-      set({ project: p, filePath: path, dirty: false, selectedId: null, selectedKey: null, selectedClipId: null, time: 0, past: [], future: [] })
+      set({ ...FRESH, project: p, filePath: path, dirty: !!opts?.dirty, welcomeOpen: false })
       for (const snd of Object.values(p.sounds)) audio.load(snd).catch(() => {})
+      return true
     } catch (e) {
       alert(`Could not open project: ${(e as Error).message}`)
+      return false
     }
   },
   save: async (as = false) => {
