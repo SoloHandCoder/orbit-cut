@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore, type KeySel } from '../store'
 import { PROP_LABELS, type AnimProp, type SceneObject } from '../core/types'
 import { CurveEditor } from './CurveEditor'
+import { Icon } from './icons'
 
 const LABEL_W = 190
 
@@ -81,11 +82,12 @@ export function Timeline(): JSX.Element {
     <div className="timeline-wrap">
       <div className="timeline">
         <div className="tl-controls">
-          <button onClick={() => { set({ playing: false }); setTime(0) }} title="Go to start (Home)">⏮</button>
-          <button className="play" onClick={() => set({ playing: !playing })} title="Play / pause (Space)">{playing ? '⏸' : '▶'}</button>
-          <span className="timecode">{fmt(time)} / {fmt(dur)}</span>
+          <button className="icon-btn" onClick={() => { set({ playing: false }); setTime(0) }} title="Back to start (Home)"><Icon name="start" /></button>
+          <button className="icon-btn play" onClick={() => set({ playing: !playing })} title="Play or pause (Space)"><Icon name={playing ? 'pause' : 'play'} /></button>
+          <span className="timecode">{fmt(time)} <span className="muted">/ {fmt(dur)}</span></span>
           <label className={`toggle ${autoKey ? 'on' : ''}`} title="When on, changing a value at a new time adds a keyframe automatically">
-            <input type="checkbox" checked={autoKey} onChange={(e) => set({ autoKey: e.target.checked })} /> ● Auto-key
+            <input type="checkbox" checked={autoKey} onChange={(e) => set({ autoKey: e.target.checked })} />
+            <span className="rec" /> Auto-key
           </label>
           <div className="spacer" />
           <span className="muted">Zoom</span>
@@ -109,7 +111,7 @@ export function Timeline(): JSX.Element {
                 return (
                   <div key={obj.id} className={`tl-row obj ${isSel ? 'sel' : ''}`}>
                     <div className="tl-label" style={{ width: LABEL_W }} onClick={() => set({ selectedId: obj.id })}>
-                      {isSel && Object.keys(obj.tracks).length ? '▾ ' : ''}{obj.name}
+                      {obj.name}
                     </div>
                     <div className="tl-lane" style={{ width }} onPointerDown={scrub}>
                       {times.length > 1 && <div className="span" style={{ left: times[0] * pps, width: (times[times.length - 1] - times[0]) * pps }} />}

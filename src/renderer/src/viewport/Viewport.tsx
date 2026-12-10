@@ -132,7 +132,7 @@ export function Viewport(): JSX.Element {
           <Driver />
         </Canvas>
       </div>
-      <div className="viewport-badge">{view === 'camera' ? `Camera view · ${aspect}` : 'Free view'}</div>
+      <div className="viewport-badge">{view === 'camera' ? `Camera view, ${aspect}` : 'Free view'}</div>
     </div>
   )
 }

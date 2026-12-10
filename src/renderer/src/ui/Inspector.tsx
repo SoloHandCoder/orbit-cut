@@ -5,6 +5,7 @@ import { PROP_LABELS, type AnimProp, type Aspect, type SceneObject } from '../co
 import { NumberField } from './NumberField'
 import { TransitionsPanel } from './TransitionsPanel'
 import { BehaviorsPanel } from './BehaviorsPanel'
+import { Icon } from './icons'
 
 const GROUPS: { title: string; props: AnimProp[]; step: number; camera?: boolean; object?: boolean }[] = [
   { title: 'Position', props: ['px', 'py', 'pz'], step: 0.1 },
@@ -13,7 +14,7 @@ const GROUPS: { title: string; props: AnimProp[]; step: number; camera?: boolean
   { title: 'Opacity', props: ['opacity'], step: 0.02, object: true },
   { title: 'Looks at', props: ['tx', 'ty', 'tz'], step: 0.1, camera: true },
   { title: 'Roll', props: ['rz'], step: 2, camera: true },
-  { title: 'Zoom (field of view)', props: ['fov'], step: 1, camera: true }
+  { title: 'Field of view', props: ['fov'], step: 1, camera: true }
 ]
 
 function KeyButton({ obj, prop }: { obj: SceneObject; prop: AnimProp }): JSX.Element {
@@ -23,24 +24,21 @@ function KeyButton({ obj, prop }: { obj: SceneObject; prop: AnimProp }): JSX.Ele
   const onKey = keys?.some((k) => Math.abs(k.t - Math.round(time * 1000) / 1000) < TIME_EPS)
   return (
     <button className={`key ${onKey ? 'on' : keys?.length ? 'anim' : ''}`} title={onKey ? 'Remove keyframe here' : 'Add keyframe here'} onClick={() => toggleKey(obj.id, prop)}>
-      ◆
+      <Icon name="key" size={11} />
     </button>
   )
 }
 
-function ObjectInspector({ obj }: { obj: SceneObject }): JSX.Element {
+function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
   const time = useStore((s) => s.time)
   const cameraId = useStore((s) => s.project.cameraId)
   const objects = useStore((s) => s.project.objects)
-  const { setProp, beginEdit, updateObject, removeSelected, duplicateSelected } = useStore.getState()
+  const { setProp, beginEdit, updateObject } = useStore.getState()
   const isCam = obj.id === cameraId
   const r = evaluateObject(obj, time)
   const lookAtTargets = objects.filter((o) => o.id !== obj.id)
   return (
     <>
-      <div className="row">
-        <input className="name-input" value={obj.name} onChange={(e) => updateObject(obj.id, (o) => ({ ...o, name: e.target.value }), false)} onKeyDown={(e) => e.stopPropagation()} />
-      </div>
       {GROUPS.filter((g) => (isCam ? !g.object : !g.camera)).map((g) => (
         <div className="prop-group" key={g.title}>
           <label>{g.title}</label>
@@ -89,14 +87,6 @@ function ObjectInspector({ obj }: { obj: SceneObject }): JSX.Element {
           <input type="color" value={obj.color} onChange={(e) => updateObject(obj.id, (o) => ({ ...o, color: e.target.value }), false)} />
         </div>
       )}
-      {!isCam && (
-        <div className="row buttons">
-          <button onClick={duplicateSelected}>Duplicate</button>
-          <button className="danger" onClick={removeSelected}>Delete</button>
-        </div>
-      )}
-      <TransitionsPanel />
-      <BehaviorsPanel obj={obj} />
     </>
   )
 }
@@ -106,7 +96,7 @@ function ProjectSettings(): JSX.Element {
   const edit = useStore((s) => s.edit)
   return (
     <>
-      <h3>Project</h3>
+      <div className="panel-head"><h2>Project</h2></div>
       <div className="prop-group">
         <label>Name</label>
         <input className="name-input" value={p.name} onKeyDown={(e) => e.stopPropagation()} onChange={(e) => edit((x) => ({ ...x, name: e.target.value }), false)} />
@@ -120,7 +110,7 @@ function ProjectSettings(): JSX.Element {
         <div className="seg">
           {(['16:9', '9:16', '1:1'] as Aspect[]).map((a) => (
             <button key={a} className={p.aspect === a ? 'on' : ''} onClick={() => edit((x) => ({ ...x, aspect: a }))}>
-              {a === '16:9' ? '16:9 wide' : a === '9:16' ? '9:16 phone' : '1:1 square'}
+              {a === '16:9' ? 'Wide 16:9' : a === '9:16' ? 'Tall 9:16' : 'Square'}
             </button>
           ))}
         </div>
@@ -129,7 +119,38 @@ function ProjectSettings(): JSX.Element {
         <label>Background</label>
         <input type="color" value={p.background} onChange={(e) => edit((x) => ({ ...x, background: e.target.value }), false)} />
       </div>
-      <p className="hint">Select something in the scene to edit and animate it. Turn on 🎥 Camera to see exactly what will be exported.</p>
+      <p className="hint">Select something in the scene to edit and animate it. Switch to Camera view to see exactly what will be exported.</p>
+    </>
+  )
+}
+
+const KIND_ICON = { image: 'image', box: 'box', sphere: 'sphere', plane: 'plane', camera: 'camera' } as const
+
+function ObjectInspector({ obj }: { obj: SceneObject }): JSX.Element {
+  const tab = useStore((s) => s.inspectorTab)
+  const isCam = useStore((s) => s.project.cameraId === obj.id)
+  const { set, updateObject, removeSelected, duplicateSelected } = useStore.getState()
+  const tabs = [['properties', 'Properties'], ['transitions', 'Transitions'], ['motion', 'Motion']] as const
+  return (
+    <>
+      <div className="obj-head">
+        <span className="thumb icon"><Icon name={KIND_ICON[obj.kind]} /></span>
+        <input className="name-input" aria-label="Name" value={obj.name} onChange={(e) => updateObject(obj.id, (o) => ({ ...o, name: e.target.value }), false)} onKeyDown={(e) => e.stopPropagation()} />
+        {!isCam && (
+          <>
+            <button className="icon-btn ghost" title="Duplicate (Ctrl+D)" onClick={duplicateSelected}><Icon name="copy" /></button>
+            <button className="icon-btn ghost danger" title="Delete (Del)" onClick={removeSelected}><Icon name="trash" /></button>
+          </>
+        )}
+      </div>
+      <div className="tabs" role="tablist">
+        {tabs.map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => set({ inspectorTab: k })}>{label}</button>
+        ))}
+      </div>
+      {tab === 'properties' && <div className="tab-body"><ObjectProperties obj={obj} /></div>}
+      {tab === 'transitions' && <TransitionsPanel />}
+      {tab === 'motion' && <BehaviorsPanel obj={obj} />}
     </>
   )
 }

@@ -30,8 +30,16 @@ const num = (v: unknown, d: number): number => (typeof v === 'number' && isFinit
  * Cycles and dangling links evaluate to 0 and never hang.
  */
 export function evalGraph(graph: NodeGraph | undefined, t: number): Partial<Record<OutputTarget, number>> {
+  return evalGraphDetailed(graph, t).offsets
+}
+
+/** Like evalGraph, but also returns every node's current value (keyed `nodeId:handle`) for live display. */
+export function evalGraphDetailed(
+  graph: NodeGraph | undefined,
+  t: number
+): { offsets: Partial<Record<OutputTarget, number>>; values: Record<string, number> } {
   const out: Partial<Record<OutputTarget, number>> = {}
-  if (!graph || graph.nodes.length === 0) return out
+  if (!graph || graph.nodes.length === 0) return { offsets: out, values: {} }
   const byId = new Map(graph.nodes.map((n) => [n.id, n]))
   const memo = new Map<string, number>()
   const visiting = new Set<string>()
@@ -86,11 +94,21 @@ export function evalGraph(graph: NodeGraph | undefined, t: number): Partial<Reco
     const v = input(n, 'value')
     if (v === undefined) continue
     out[prop] = (out[prop] ?? 0) + v
+    memo.set(`${n.id}:value`, v)
   }
-  return out
+  for (const n of graph.nodes) {
+    for (const h of NODE_SPECS[n.type]?.outputs ?? []) if (!memo.has(`${n.id}:${h}`)) value(n, h)
+  }
+  return { offsets: out, values: Object.fromEntries(memo) }
 }
 
 /** Ready-made behaviors: a motion node wired to output node(s). */
+export const NODE_GROUPS: { title: string; types: GNodeType[] }[] = [
+  { title: 'Motion', types: ['spin', 'bob', 'pulse', 'wobble', 'orbit'] },
+  { title: 'Math', types: ['time', 'number', 'add', 'multiply', 'sin'] },
+  { title: 'Result', types: ['output'] }
+]
+
 export type BehaviorKind = 'spin' | 'bob' | 'pulse' | 'wobble' | 'orbit'
 export const BEHAVIORS: Record<BehaviorKind, { label: string; outputs: [string, OutputTarget][] }> = {
   spin: { label: 'Spin forever', outputs: [['out', 'ry']] },
@@ -101,14 +119,33 @@ export const BEHAVIORS: Record<BehaviorKind, { label: string; outputs: [string, 
 }
 
 export function addBehavior(graph: NodeGraph, kind: BehaviorKind, mkId: (p: string) => string): NodeGraph {
-  const y = graph.nodes.reduce((m, n) => Math.max(m, n.position.y), -140) + 140
-  const motion: GNode = { id: mkId('n'), type: kind, position: { x: 40, y }, data: { ...NODE_SPECS[kind].fields } }
+  const y = graph.nodes.reduce((m, n) => Math.max(m, n.position.y), -200) + 200
+  const motion: GNode = { id: mkId('n'), type: kind, position: { x: 0, y }, data: { ...NODE_SPECS[kind].fields } }
   const nodes = [...graph.nodes, motion]
   const edges = [...graph.edges]
   BEHAVIORS[kind].outputs.forEach(([handle, prop], i) => {
-    const o: GNode = { id: mkId('n'), type: 'output', position: { x: 320, y: y + i * 90 }, data: { prop } }
+    const o: GNode = { id: mkId('n'), type: 'output', position: { x: 300, y: y + i * 130 }, data: { prop } }
     nodes.push(o)
     edges.push({ id: mkId('e'), source: motion.id, sourceHandle: handle, target: o.id, targetHandle: 'value' })
   })
   return { nodes, edges }
+}
+
+const NODE_W = 230, NODE_H = 170
+
+/** Nearest spot to `p` (searching outward on a grid) where a new block won't cover an existing one. */
+export function freeSpot(graph: NodeGraph, p: { x: number; y: number }): { x: number; y: number } {
+  const hits = (q: { x: number; y: number }): boolean =>
+    graph.nodes.some((n) => Math.abs(n.position.x - q.x) < NODE_W && Math.abs(n.position.y - q.y) < NODE_H)
+  if (!hits(p)) return p
+  for (let r = 1; r < 12; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue
+        const q = { x: p.x + dx * NODE_W, y: p.y + dy * NODE_H }
+        if (!hits(q)) return q
+      }
+    }
+  }
+  return { x: p.x, y: p.y + graph.nodes.length * 30 }
 }

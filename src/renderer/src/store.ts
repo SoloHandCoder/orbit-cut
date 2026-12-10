@@ -20,7 +20,8 @@ interface State {
   autoKey: boolean
   view: 'free' | 'camera'
   gizmo: GizmoMode
-  bottomTab: 'timeline' | 'nodes'
+  inspectorTab: 'properties' | 'transitions' | 'motion'
+  scriptingOpen: boolean
   exporting: boolean
   toast: string | null
   past: Project[]
@@ -76,7 +77,8 @@ export const useStore = create<State>()((set, get) => ({
   autoKey: true,
   view: 'free',
   gizmo: 'translate',
-  bottomTab: 'timeline',
+  inspectorTab: 'properties',
+  scriptingOpen: false,
   exporting: false,
   toast: null,
   past: [],

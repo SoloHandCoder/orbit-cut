@@ -1,27 +1,45 @@
 import { useState } from 'react'
 import { useStore } from '../store'
 import { TRANSITIONS, type TransitionKind } from '../core/transitions'
+import { Icon } from './icons'
+
+const ICONS: Record<TransitionKind, string> = {
+  flyInLeft: 'inLeft', flyInRight: 'inRight', dropIn: 'drop', riseIn: 'rise', spinIn: 'spinIn', zoomPunch: 'zoom', popIn: 'pop',
+  flipIn: 'flip', swingIn: 'swing', fadeIn: 'fade', fadeOut: 'fade', flyOutRight: 'outRight', flyOutUp: 'outUp', spinOut: 'spinOut', zoomOut: 'shrink'
+}
 
 export function TransitionsPanel(): JSX.Element {
   const [dur, setDur] = useState(0.8)
   const apply = useStore((s) => s.applyTransition)
+  const time = useStore((s) => s.time)
   const entries = Object.entries(TRANSITIONS) as [TransitionKind, (typeof TRANSITIONS)[TransitionKind]][]
+  const group = (dir: 'in' | 'out'): JSX.Element => (
+    <div className="tile-grid">
+      {entries.filter(([, t]) => t.dir === dir).map(([k, t]) => (
+        <button key={k} className="tile" onClick={() => apply(k, dur)}>
+          <Icon name={ICONS[k]} size={18} />
+          <span>{t.label.replace(/ [←→↑]$/, '')}{t.label.match(/[←→↑]$/) ? <em>{t.label.slice(-1)}</em> : null}</span>
+        </button>
+      ))}
+    </div>
+  )
   return (
-    <div className="section">
-      <h3>Transitions</h3>
-      <div className="row small">
-        <span>Starts at playhead · length</span>
-        <select value={dur} onChange={(e) => setDur(+e.target.value)}>
-          {[0.3, 0.5, 0.8, 1, 1.5, 2, 3].map((d) => <option key={d} value={d}>{d}s</option>)}
-        </select>
+    <div className="tab-body">
+      <div className="field-row">
+        <label htmlFor="tr-len">Length</label>
+        <div className="seg small">
+          {[0.3, 0.5, 0.8, 1.2, 2].map((d) => (
+            <button key={d} id={d === 0.8 ? 'tr-len' : undefined} className={dur === d ? 'on' : ''} onClick={() => setDur(d)}>{d}s</button>
+          ))}
+        </div>
       </div>
-      <div className="chip-grid">
-        {entries.map(([k, t]) => (
-          <button key={k} className={`chip ${t.dir}`} onClick={() => apply(k, dur)} title={t.dir === 'in' ? 'Ends where the object is now' : 'Starts where the object is now'}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <p className="hint">Starts at the playhead ({time.toFixed(2)}s).</p>
+      <h3>Bring in</h3>
+      <p className="hint tight">Ends where the object is now.</p>
+      {group('in')}
+      <h3>Take out</h3>
+      <p className="hint tight">Starts where the object is now.</p>
+      {group('out')}
     </div>
   )
 }

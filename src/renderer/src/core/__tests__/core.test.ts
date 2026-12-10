@@ -3,7 +3,7 @@ import { cubicBezierEase } from '../bezier'
 import { sampleTrack, setKey } from '../tracks'
 import { EASE_PRESETS } from '../presets'
 import { applyTransition } from '../transitions'
-import { addBehavior, evalGraph } from '../graph'
+import { addBehavior, evalGraph, evalGraphDetailed, freeSpot } from '../graph'
 import { evaluateObject } from '../evaluate'
 import { newObject, newProject, parseProject } from '../factory'
 import type { Keyframe, NodeGraph } from '../types'
@@ -73,6 +73,17 @@ describe('node graph', () => {
     const g = addBehavior({ nodes: [], edges: [] }, 'spin', mk)
     expect(evalGraph(g, 2).ry).toBeCloseTo(180)
   })
+  it('detailed evaluation reports each node value for live display', () => {
+    const g = addBehavior({ nodes: [], edges: [] }, 'spin', mk)
+    const { values, offsets } = evalGraphDetailed(g, 1)
+    expect(values[`${g.nodes[0].id}:out`]).toBeCloseTo(90)
+    expect(values[`${g.nodes[1].id}:value`]).toBeCloseTo(90)
+    expect(offsets.ry).toBeCloseTo(90)
+  })
+  it('unconnected nodes still report a value', () => {
+    const g: NodeGraph = { nodes: [{ id: 'b', type: 'bob', position: { x: 0, y: 0 }, data: { amp: 1, freq: 0.25 } }], edges: [] }
+    expect(evalGraphDetailed(g, 1).values['b:out']).toBeCloseTo(1)
+  })
   it('orbit starts at the origin offset (0,0)', () => {
     const g = addBehavior({ nodes: [], edges: [] }, 'orbit', mk)
     const o = evalGraph(g, 0)
@@ -115,4 +126,13 @@ describe('project file', () => {
     expect(back.objects.length).toBe(p.objects.length)
   })
   it('rejects garbage', () => expect(() => parseProject('{"hello":1}')).toThrow())
+})
+
+describe('block placement', () => {
+  it('keeps the requested spot when empty', () => expect(freeSpot({ nodes: [], edges: [] }, { x: 5, y: 5 })).toEqual({ x: 5, y: 5 }))
+  it('moves off an occupied spot', () => {
+    const g: NodeGraph = { nodes: [{ id: 'a', type: 'spin', position: { x: 0, y: 0 }, data: {} }], edges: [] }
+    const p = freeSpot(g, { x: 10, y: 10 })
+    expect(Math.abs(p.x) >= 230 || Math.abs(p.y) >= 170).toBe(true)
+  })
 })

@@ -63,7 +63,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
               <div className="seg">
                 {(['16:9', '9:16', '1:1'] as Aspect[]).map((a) => (
                   <button key={a} className={project.aspect === a ? 'on' : ''} onClick={() => edit((p) => ({ ...p, aspect: a }))}>
-                    {a === '16:9' ? '16:9 YouTube' : a === '9:16' ? '9:16 TikTok / Reels' : '1:1 Square'}
+                    {a === '16:9' ? 'Wide 16:9' : a === '9:16' ? 'Tall 9:16' : 'Square 1:1'}
                   </button>
                 ))}
               </div>
@@ -110,7 +110,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
         )}
         {phase.kind === 'done' && (
           <>
-            <p>✅ Exported in {phase.secs.toFixed(1)}s</p>
+            <p className="ok">Exported in {phase.secs.toFixed(1)}s</p>
             <p className="muted path">{phase.path}</p>
             <div className="row buttons end">
               <button onClick={() => window.api.showItem(phase.path)}>Show in folder</button>

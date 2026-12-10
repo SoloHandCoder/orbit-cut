@@ -5,6 +5,7 @@ import { Encoder } from './ffmpeg'
 import { setupUpdater } from './updater'
 
 let win: BrowserWindow | null = null
+let scriptWin: BrowserWindow | null = null
 let encoder: Encoder | null = null
 
 const MIME: Record<string, string> = {
@@ -17,6 +18,43 @@ function initialFile(): string | null {
   return f ?? null
 }
 
+function loadRenderer(w: BrowserWindow, hash = ''): void {
+  if (process.env.ELECTRON_RENDERER_URL) w.loadURL(process.env.ELECTRON_RENDERER_URL + (hash ? `#${hash}` : ''))
+  else w.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined)
+}
+
+/** The scripting window: a second view of the same project. The main window owns the data. */
+function openScriptingWindow(): void {
+  if (scriptWin && !scriptWin.isDestroyed()) {
+    if (scriptWin.isMinimized()) scriptWin.restore()
+    scriptWin.focus()
+    return
+  }
+  const b = win?.getBounds()
+  scriptWin = new BrowserWindow({
+    width: 1200, height: 760, minWidth: 720, minHeight: 480, show: false,
+    x: b ? b.x + 60 : undefined, y: b ? b.y + 60 : undefined,
+    backgroundColor: '#16171b', title: 'Orbit Cut — Scripting', autoHideMenuBar: true,
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false }
+  })
+  scriptWin.on('ready-to-show', () => scriptWin?.show())
+  scriptWin.on('closed', () => {
+    scriptWin = null
+    win?.webContents.send('relay', { type: 'scripting-closed' })
+  })
+  loadRenderer(scriptWin, 'scripting')
+  win?.webContents.send('relay', { type: 'scripting-opened' })
+}
+
+ipcMain.handle('scripting:open', () => openScriptingWindow())
+ipcMain.handle('scripting:close', () => scriptWin?.close())
+ipcMain.on('relay:toScripting', (_e, msg) => {
+  if (scriptWin && !scriptWin.isDestroyed()) scriptWin.webContents.send('relay', msg)
+})
+ipcMain.on('relay:toMain', (_e, msg) => {
+  if (win && !win.isDestroyed()) win.webContents.send('relay', msg)
+})
+
 function createWindow(): void {
   win = new BrowserWindow({
     width: 1500, height: 920, minWidth: 1000, minHeight: 640, show: false,
@@ -28,8 +66,11 @@ function createWindow(): void {
     shell.openExternal(url)
     return { action: 'deny' }
   })
-  if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else win.loadFile(join(__dirname, '../renderer/index.html'))
+  loadRenderer(win)
+  win.on('closed', () => {
+    win = null
+    scriptWin?.close()
+  })
   setupUpdater(win)
 }
 

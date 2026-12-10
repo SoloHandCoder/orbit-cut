@@ -48,8 +48,15 @@ await page.evaluate(() => {
   window.__orbit.getState().setProp(cam.id, 'pz', 6)
   window.__orbit.getState().set({ selectedId: img1.id, time: 1.5 })
 })
-await page.click('text=Spin forever')
+await page.click('.tabs >> text=Transitions')
+await page.waitForTimeout(200)
+await shot(page, '02a-transitions')
+await page.click('.tabs >> text=Motion')
+await page.click('.tile >> text=Spin forever')
 await page.waitForTimeout(400)
+await shot(page, '02b-motion')
+await page.click('.tabs >> text=Properties')
+await page.waitForTimeout(200)
 await shot(page, '02-scene')
 
 // Open a speed curve: click the first segment
@@ -60,15 +67,42 @@ await page.waitForTimeout(200)
 await shot(page, '03-curve')
 
 // Camera view
-await page.click('text=🎥 Camera')
+await page.click('.toolbar >> text=Camera')
 await page.waitForTimeout(400)
 await shot(page, '04-camera-view')
 
-// Node editor
-await page.click('.tabs >> text=Node editor')
-await page.waitForTimeout(800)
-await shot(page, '05-nodes')
-await page.click('.tabs >> text=Timeline')
+// Scripting window
+const [sw] = await Promise.all([app.waitForEvent('window'), page.click('.toolbar >> text=Scripting')])
+sw.on('pageerror', (e) => errors.push('scripting: ' + String(e)))
+await sw.setViewportSize({ width: 1200, height: 760 }).catch(() => {})
+await sw.waitForSelector('.gnode', { timeout: 15000 })
+await sw.waitForTimeout(600)
+await shot(sw, '05-scripting')
+// add a Wave block by clicking it in the palette, and a Float preset
+await sw.click('.palette-item >> text=Wave')
+await sw.click('.palette-item >> text=Float up & down')
+await sw.waitForTimeout(400)
+// change Spin speed to 180 and check the main window got it
+const speed = sw.locator('.gnode', { hasText: 'Spin' }).locator('input').first()
+await speed.fill('180')
+await sw.waitForTimeout(300)
+const synced = await page.evaluate(() => {
+  const s = window.__orbit.getState()
+  const o = s.project.objects.find((x) => x.id === s.selectedId)
+  return { types: o.graph.nodes.map((n) => n.type), speed: o.graph.nodes.find((n) => n.type === 'spin')?.data.speed }
+})
+console.log('synced to main window:', JSON.stringify(synced))
+if (synced.speed !== 180 || !synced.types.includes('sin') || !synced.types.includes('bob')) throw new Error('scripting window did not sync')
+// switching object in the scripting window selects it in the editor
+await sw.click('.sw-objects >> text=Fractal')
+await sw.waitForTimeout(300)
+const sel = await page.evaluate(() => { const s = window.__orbit.getState(); return s.project.objects.find((o) => o.id === s.selectedId)?.name })
+console.log('selected in main after clicking in scripting window:', sel)
+await shot(sw, '05b-scripting-empty')
+await sw.click('.sw-objects >> text=Pattern')
+await sw.waitForTimeout(500)
+await shot(sw, '05c-scripting-edited')
+await sw.close()
 
 // Export (stub the save dialog in the main process)
 const outFile = join(outDir, 'export.mp4')
@@ -76,7 +110,7 @@ await app.evaluate(({ dialog }, file) => {
   dialog.showSaveDialog = async () => ({ canceled: false, filePath: file })
 }, outFile)
 await page.evaluate(() => window.__orbit.getState().edit((p) => ({ ...p, duration: 4 })))
-await page.click('text=Export MP4')
+await page.click('.toolbar >> text=Export')
 await page.click('.modal >> text=720p')
 await page.waitForTimeout(200)
 await shot(page, '06-export-dialog')

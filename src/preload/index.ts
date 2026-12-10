@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
+export type RelayMsg = { type: string; [k: string]: unknown }
+
 const api = {
   version: (): Promise<string> => ipcRenderer.invoke('app:version'),
   initialFile: (): Promise<{ path: string; json: string } | null> => ipcRenderer.invoke('app:initialFile'),
@@ -13,6 +15,17 @@ const api = {
   exportFinish: (): Promise<void> => ipcRenderer.invoke('export:finish'),
   exportCancel: (): Promise<void> => ipcRenderer.invoke('export:cancel'),
   showItem: (p: string): Promise<void> => ipcRenderer.invoke('shell:showItem', p),
+  openScripting: (): Promise<void> => ipcRenderer.invoke('scripting:open'),
+  closeScripting: (): Promise<void> => ipcRenderer.invoke('scripting:close'),
+  /** Main window -> scripting window. */
+  toScripting: (msg: RelayMsg): void => ipcRenderer.send('relay:toScripting', msg),
+  /** Scripting window -> main window. */
+  toMain: (msg: RelayMsg): void => ipcRenderer.send('relay:toMain', msg),
+  onRelay: (cb: (msg: RelayMsg) => void): (() => void) => {
+    const h = (_: unknown, m: RelayMsg): void => cb(m)
+    ipcRenderer.on('relay', h)
+    return () => ipcRenderer.removeListener('relay', h)
+  },
   checkUpdate: (): Promise<string> => ipcRenderer.invoke('update:check'),
   installUpdate: (): Promise<void> => ipcRenderer.invoke('update:install'),
   onUpdate: (cb: (s: { status: string; info?: Record<string, unknown> }) => void): (() => void) => {

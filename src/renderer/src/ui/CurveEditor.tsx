@@ -3,6 +3,7 @@ import { useStore, type KeySel } from '../store'
 import { cubicBezierEase } from '../core/bezier'
 import { EASE_PRESETS } from '../core/presets'
 import { PROP_LABELS, type Ease } from '../core/types'
+import { Icon } from './icons'
 
 const W = 240, H = 200, PAD = 14
 const YMIN = -0.6, YMAX = 1.6
@@ -72,9 +73,9 @@ export function CurveEditor({ sel }: { sel: KeySel }): JSX.Element | null {
       <div className="curve-head">
         <strong>Speed curve</strong>
         <span className="muted">
-          {obj.name} · {PROP_LABELS[sel.prop]} · {key.t.toFixed(2)}s → {next ? `${next.t.toFixed(2)}s` : 'end'}
+          {obj.name}, {PROP_LABELS[sel.prop].toLowerCase()}, {key.t.toFixed(2)}s to {next ? `${next.t.toFixed(2)}s` : 'end'}
         </span>
-        <button className="x" onClick={() => set({ selectedKey: null })}>✕</button>
+        <button className="icon-btn ghost" title="Close" onClick={() => set({ selectedKey: null })}><Icon name="close" size={14} /></button>
       </div>
       {!next && <p className="hint">This is the last keyframe, so the curve does nothing yet. Add a later keyframe.</p>}
       <div className="curve-body">
