@@ -1,7 +1,10 @@
 import { useStore } from '../store'
 import { evaluateObject } from '../core/evaluate'
 import { TIME_EPS } from '../core/tracks'
-import { PROP_LABELS, type AnimProp, type Aspect, type SceneObject } from '../core/types'
+import { isShape, PROP_LABELS, type AnimProp, type Aspect, type Finish, type SceneObject } from '../core/types'
+import { MAX_DURATION } from '../core/timeline'
+
+const FINISHES: [Finish, string][] = [['matte', 'Matte'], ['glossy', 'Glossy'], ['metal', 'Metal'], ['glow', 'Glow'], ['wire', 'Wire']]
 import { NumberField } from './NumberField'
 import { TransitionsPanel } from './TransitionsPanel'
 import { BehaviorsPanel } from './BehaviorsPanel'
@@ -35,7 +38,7 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
   const time = useStore((s) => s.time)
   const cameraId = useStore((s) => s.project.cameraId)
   const objects = useStore((s) => s.project.objects)
-  const { setProp, beginEdit, updateObject } = useStore.getState()
+  const { setProp, beginEdit, updateObject, setFinish } = useStore.getState()
   const isCam = obj.id === cameraId
   const r = evaluateObject(obj, time)
   const lookAtTargets = objects.filter((o) => o.id !== obj.id)
@@ -90,6 +93,17 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
           <input type="color" value={obj.color} onChange={(e) => updateObject(obj.id, (o) => ({ ...o, color: e.target.value }), false)} />
         </div>
       )}
+      {isShape(obj.kind) && (
+        <div className="prop-group">
+          <label>Finish</label>
+          <div className="seg small wrap" role="radiogroup" aria-label="Finish">
+            {FINISHES.map(([f, label]) => (
+              <button key={f} role="radio" aria-checked={(obj.finish ?? 'matte') === f} className={(obj.finish ?? 'matte') === f ? 'on' : ''} onClick={() => setFinish(obj.id, f)}>{label}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      {obj.kind === 'particles' && <p className="hint">A field of stars to fly the camera through. Scale spreads it out, Opacity dims it. Add Flicker in Motion for twinkling.</p>}
     </>
   )
 }
@@ -106,7 +120,7 @@ function ProjectSettings(): JSX.Element {
       </div>
       <div className="prop-group">
         <label>Length (seconds)</label>
-        <NumberField value={p.duration} step={0.5} digits={1} min={0.5} max={600} onChange={(v) => edit((x) => ({ ...x, duration: v }))} />
+        <NumberField value={p.duration} step={0.5} digits={1} min={0.5} max={MAX_DURATION} onChange={(v) => edit((x) => ({ ...x, duration: v }))} />
       </div>
       <div className="prop-group">
         <label>Video shape</label>

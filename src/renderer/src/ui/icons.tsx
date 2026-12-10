@@ -1,4 +1,5 @@
 import type { SVGProps } from 'react'
+import type { ObjectKind } from '../core/types'
 
 /** Small stroke icon set, 16px grid, drawn for Orbit Cut. */
 const P: Record<string, string> = {
@@ -62,6 +63,43 @@ const P: Record<string, string> = {
   multiply: 'M4 4l8 8M12 4l-8 8',
   sin: 'M1.5 8c1.1-4.5 2.2-4.5 3.25 0s2.15 4.5 3.25 0 2.2-4.5 3.25 0 2.15 4.5 3.25 0',
   output: 'M2.5 8h8M7.5 4.5L11 8l-3.5 3.5M13.5 2.5v11',
+  // new transitions
+  slideUp: 'M8 13V4M4.5 7.5L8 4l3.5 3.5M3 13.5h10',
+  slideDown: 'M8 3v9M4.5 8.5L8 12l3.5-3.5M3 2.5h10',
+  stretchIn: 'M2 8h12M4.5 5.5L2 8l2.5 2.5M11.5 5.5L14 8l-2.5 2.5M6 4.5v7M10 4.5v7',
+  roll: 'M6.5 3a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zM6.5 7.5l2.2-2.2M1.5 14h10',
+  unfold: 'M8 2.5v11M8 3.5L3 5v6l5 1.5M8 3.5L13 5v6l-5 1.5',
+  fromFar: 'M6.5 6.5h3v3h-3zM2.5 2.5l3 3M13.5 2.5l-3 3M2.5 13.5l3-3M13.5 13.5l-3-3',
+  elastic: 'M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM8 1v1.2M8 13.8V15M1 8h1.2M13.8 8H15',
+  tilt: 'M3 12l10-2.5V3.5L3 6zM1.5 14h13',
+  outLeft: 'M13 8H3M6.5 4.5L3 8l3.5 3.5M14 4v8',
+  sink: 'M3 3.5h10M8 6v8M5 11l3 3 3-3',
+  toCamera: 'M5 5h6v6H5zM1.5 1.5L5 5M14.5 1.5L11 5M1.5 14.5L5 11M14.5 14.5L11 11',
+  stretchOut: 'M5.5 8h5M3 5.5L5.5 8 3 10.5M13 5.5L10.5 8l2.5 2.5M8 3v10',
+  fall: 'M7 2v8M3.5 6.5L7 10l3.5-3.5M9.5 12.5l3.5 1.5M2.5 14h4',
+  // new motion
+  shake: 'M1.5 8H3l1.5-4 2 8 2-8 2 8 1.5-4h2.5',
+  bounce: 'M1.5 13.5h13M3 12.5c1-7 3.5-7 4.5 0 .9-4.5 3.2-4.5 4.2 0',
+  heartbeat: 'M1.5 8.5h3l1.5-3.5 2 7 1.5-3.5h5',
+  flicker: 'M9 1.5L4 9h4l-1 5.5L12 7H8z',
+  sway: 'M8 14V6.5M8 6.5L4.5 3M8 6.5l3.5-3.5M5 14h6',
+  // more shapes
+  cylinder: 'M3 4c0-1 2.2-1.6 5-1.6s5 .6 5 1.6v8c0 1-2.2 1.6-5 1.6s-5-.6-5-1.6zM3 4c0 1 2.2 1.6 5 1.6s5-.6 5-1.6',
+  cone: 'M8 2l5 10c0 1-2.2 1.6-5 1.6s-5-.6-5-1.6zM3 12c0-1 2.2-1.6 5-1.6s5 .6 5 1.6',
+  pyramid: 'M8 2l6 10-6 2-6-2zM8 2v12',
+  torus: 'M8 3.5c3.6 0 6.5 2 6.5 4.5S11.6 12.5 8 12.5 1.5 10.5 1.5 8 4.4 3.5 8 3.5zM4.8 7.4c.9 1 1.9 1.5 3.2 1.5s2.3-.5 3.2-1.5M5.9 8.3c.6-.5 1.3-.7 2.1-.7s1.5.2 2.1.7',
+  ring: 'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  disc: 'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2z',
+  capsule: 'M5 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z',
+  gem: 'M4 2.5h8l2.5 3.5L8 14 1.5 6zM1.5 6h13M6 2.5L5 6l3 8 3-8-1-3.5',
+  star: 'M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z',
+  heart: 'M8 13.5S2 9.8 2 5.8A3.1 3.1 0 0 1 8 4.4a3.1 3.1 0 0 1 6 1.4c0 4-6 7.7-6 7.7z',
+  particles: 'M3 4h.01M7.5 2.5h.01M12.5 4h.01M5 8h.01M10 7.5h.01M13.5 10.5h.01M3.5 12h.01M8.5 12.5h.01',
+  shapes: 'M2.5 9.5h5v5h-5zM11.5 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 1.5l3 5H2z',
+  chevron: 'M6 4l4 4-4 4',
+  target: 'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
+  reset: 'M3 3v3.5h3.5M3.3 6.2A5.5 5.5 0 1 1 2.6 9',
+  paste: 'M5.5 2.5h5v2h-5zM4 3.5H3v10h10v-10h-1',
   // app
   settings: 'M12.59 6.27L14.44 6.56L14.44 9.44L12.59 9.73L12.46 10.02L13.57 11.54L11.54 13.57L10.02 12.46L9.73 12.59L9.44 14.44L6.56 14.44L6.27 12.59L5.98 12.46L4.46 13.57L2.43 11.54L3.54 10.02L3.41 9.73L1.56 9.44L1.56 6.56L3.41 6.27L3.54 5.98L2.43 4.46L4.46 2.43L5.98 3.54L6.27 3.41L6.56 1.56L9.44 1.56L9.73 3.41L10.02 3.54L11.54 2.43L13.57 4.46L12.46 5.98ZM8 5.9a2.1 2.1 0 1 0 0 4.2 2.1 2.1 0 0 0 0-4.2z',
   home: 'M2.5 7.5L8 2.5l5.5 5M4 6.5v7h3v-4h2v4h3v-7',
@@ -80,7 +118,11 @@ const P: Record<string, string> = {
 
 export type IconName = keyof typeof P
 
-export const KIND_ICON = { image: 'image', box: 'box', sphere: 'sphere', plane: 'plane', camera: 'camera', text: 'text' } as const
+export const KIND_ICON: Record<ObjectKind, string> = {
+  image: 'image', box: 'box', sphere: 'sphere', plane: 'plane', camera: 'camera', text: 'text',
+  cylinder: 'cylinder', cone: 'cone', pyramid: 'pyramid', torus: 'torus', ring: 'ring', disc: 'disc',
+  capsule: 'capsule', gem: 'gem', star: 'star', heart: 'heart', particles: 'particles'
+}
 
 export function Icon({ name, size = 16, ...rest }: { name: IconName | string; size?: number } & SVGProps<SVGSVGElement>): JSX.Element {
   return (

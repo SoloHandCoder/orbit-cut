@@ -73,6 +73,8 @@ export function App(): JSX.Element {
       else if (mod && k === 'o') { e.preventDefault(); s.open() }
       else if (mod && k === 'n') { e.preventDefault(); s.newFile() }
       else if (mod && k === 'd') { e.preventDefault(); s.duplicateSelected() }
+      else if (mod && k === 'c') { e.preventDefault(); s.copySelected() }
+      else if (mod && k === 'v') { e.preventDefault(); s.paste() }
       else if (mod && k === 'e') { e.preventDefault(); setExportOpen(true) }
       else if (mod && k === 'k') { e.preventDefault(); window.api.openScripting() }
       else if (mod && k === 'i') { e.preventDefault(); window.api.importImages().then(s.addImages) }
@@ -85,6 +87,7 @@ export function App(): JSX.Element {
       else if (k === 't') s.addText()
       else if (k === ',') s.jumpToKey(-1)
       else if (k === '.') s.jumpToKey(1)
+      else if (k === 'f' && s.selectedId) s.focusSelected()
       else if (k === 'f2' && s.selectedId) s.set({ renamingId: s.selectedId })
       else if (k === 'w') s.set({ gizmo: 'translate' })
       else if (k === 'e') s.set({ gizmo: 'rotate' })

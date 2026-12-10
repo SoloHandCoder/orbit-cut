@@ -8,13 +8,13 @@ export const SHORTCUTS: { group: string; plain?: boolean; items: [string, string
     group: 'Editing',
     items: [
       ['W / E / R', 'Move, rotate, scale'], ['T', 'Add text'], ['Ctrl+I', 'Import images'],
-      ['Ctrl+D', 'Duplicate'], ['F2', 'Rename'], ['Delete', 'Delete keyframe, clip or object'], ['Esc', 'Clear selection'],
+      ['Ctrl+C / Ctrl+V', 'Copy, paste'], ['Ctrl+D', 'Duplicate'], ['F2', 'Rename'], ['Delete', 'Delete keyframe, clip or object'], ['Esc', 'Clear selection'],
       ['Ctrl+Z / Ctrl+Shift+Z', 'Undo, redo']
     ]
   },
   {
     group: 'View and windows',
-    items: [['C', 'Free view or camera view'], ['Ctrl+K', 'Scripting window'], ['Ctrl+,', 'Settings'], ['?', 'This list']]
+    items: [['C', 'Free view or camera view'], ['F', 'Focus on the selection'], ['Ctrl+K', 'Scripting window'], ['Ctrl+,', 'Settings'], ['?', 'This list']]
   },
   {
     group: 'Files',
@@ -23,6 +23,6 @@ export const SHORTCUTS: { group: string; plain?: boolean; items: [string, string
   {
     group: 'Mouse',
     plain: true,
-    items: [['Drag a number', 'Scrub its value'], ['Ctrl + scroll on the timeline', 'Zoom in or out'], ['Drag in the scene list', 'Reorder'], ['Alt + drag a keyframe', 'Place it without snapping'], ['Right-drag in the 3D view', 'Pan the view']]
+    items: [['Drag a number', 'Scrub its value'], ['Ctrl + scroll on the timeline', 'Zoom in or out'], ['Drag in the scene list', 'Reorder'], ['Right-click the 3D view or a name', 'Add, edit and effects menu'], ['Drag the End marker', 'Change the video length'], ['Alt + drag a keyframe', 'Place it without snapping'], ['Right-drag in the 3D view', 'Pan the view']]
   }
 ]

@@ -7,11 +7,32 @@ import { evaluateObject } from '../core/evaluate'
 import { sampleTrack } from '../core/tracks'
 import type { AnimProp } from '../core/types'
 import { HELPER_LAYER, meshRefs, sceneCamera, SceneObjects } from './SceneObjects'
+import { Menu, type MenuItem } from '../ui/Menu'
+import { objectMenu, sceneMenu } from '../ui/sceneMenus'
 import { applyAll } from './registry'
 import { ASPECT_RATIO } from './applyTransform'
 import { setExportContext } from './exporter'
 import { playbackTick } from '../audio/playback'
 import { useSettings } from '../appSettings'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+
+/** Soft studio reflections so glossy and metal shapes have something to reflect. Built locally, no downloads. */
+function StudioLight(): null {
+  const gl = useThree((s) => s.gl)
+  const scene = useThree((s) => s.scene)
+  useEffect(() => {
+    const pmrem = new THREE.PMREMGenerator(gl)
+    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    scene.environment = env
+    scene.environmentIntensity = 0.45
+    return () => {
+      scene.environment = null
+      env.dispose()
+      pmrem.dispose()
+    }
+  }, [gl, scene])
+  return null
+}
 
 const DPR = { full: [1, 2], balanced: [1, 1.25], fast: [0.75, 0.75] } as const
 
@@ -28,6 +49,90 @@ function Driver(): null {
     void delta
     applyAll(useStore.getState().time)
   }, -1)
+  return null
+}
+
+/** Where a screen point lands on the floor (y = 0), or a spot in front of the view if it misses. */
+let groundAt: (clientX: number, clientY: number) => { x: number; y: number; z: number } = () => ({ x: 0, y: 0, z: 0 })
+/** Id of the visible object under a screen point, if any. */
+let pickAt: (clientX: number, clientY: number) => string | null = () => null
+
+function Picker(): null {
+  const camera = useThree((s) => s.camera)
+  const gl = useThree((s) => s.gl)
+  useEffect(() => {
+    groundAt = (cx, cy) => {
+      const r = gl.domElement.getBoundingClientRect()
+      const ndc = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1)
+      const ray = new THREE.Raycaster()
+      ray.setFromCamera(ndc, camera)
+      const hit = new THREE.Vector3()
+      if (ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit) && hit.distanceTo(ray.ray.origin) < 60) return { x: hit.x, y: 0, z: hit.z }
+      const p = ray.ray.at(6, new THREE.Vector3())
+      return { x: p.x, y: p.y - 0.5, z: p.z }
+    }
+    pickAt = (cx, cy) => {
+      const r = gl.domElement.getBoundingClientRect()
+      const ray = new THREE.Raycaster()
+      ray.layers.enableAll()
+      ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera)
+      const owner = new Map<THREE.Object3D, string>()
+      for (const [id, o] of meshRefs) owner.set(o, id)
+      const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent))
+      for (const hit of ray.intersectObjects([...meshRefs.values()], true)) {
+        if (!shown(hit.object)) continue
+        for (let o: THREE.Object3D | null = hit.object; o; o = o.parent) {
+          const id = owner.get(o)
+          if (id) return id
+        }
+      }
+      return null
+    }
+    // For tests and tools: where an object appears on screen.
+    ;(window as unknown as { __orbitScreenOf?: (id: string) => { x: number; y: number } | null }).__orbitScreenOf = (id) => {
+      const o = meshRefs.get(id)
+      if (!o) return null
+      const v = o.getWorldPosition(new THREE.Vector3()).project(camera)
+      const r = gl.domElement.getBoundingClientRect()
+      return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height }
+    }
+  }, [camera, gl])
+  return null
+}
+
+/** F / "Focus": glide the free view so the selected object is centred. */
+function FocusOnSelected(): null {
+  const nonce = useStore((s) => s.focusNonce)
+  const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+      return
+    }
+    const id = useStore.getState().selectedId
+    const obj = id ? meshRefs.get(id) : undefined
+    if (!obj || !controls) return
+    const box = new THREE.Box3().setFromObject(obj)
+    const center = box.isEmpty() ? obj.getWorldPosition(new THREE.Vector3()) : box.getCenter(new THREE.Vector3())
+    const size = box.isEmpty() ? 1 : box.getSize(new THREE.Vector3()).length()
+    const dir = freeCam.position.clone().sub(controls.target).normalize()
+    const toPos = center.clone().add(dir.multiplyScalar(Math.max(2.5, size * 1.6)))
+    const fromPos = freeCam.position.clone(), fromT = controls.target.clone()
+    const t0 = performance.now()
+    let raf = 0
+    const step = (): void => {
+      const k = Math.min(1, (performance.now() - t0) / 350)
+      const e = 1 - (1 - k) ** 3
+      freeCam.position.lerpVectors(fromPos, toPos, e)
+      controls.target.lerpVectors(fromT, center, e)
+      controls.update()
+      if (k < 1) raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    if (useStore.getState().view !== 'free') useStore.getState().set({ view: 'free' })
+    return () => cancelAnimationFrame(raf)
+  }, [nonce, controls])
   return null
 }
 
@@ -110,6 +215,8 @@ export function Viewport(): JSX.Element {
   const guides = useSettings((s) => s.settings.framingGuides)
   const quality = useSettings((s) => s.settings.previewQuality)
   const wrap = useRef<HTMLDivElement>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  const rightDown = useRef<{ x: number; y: number } | null>(null)
   const ratio = ASPECT_RATIO[aspect]
   const style = useMemo(
     () => (view === 'camera' ? { aspectRatio: String(ratio), maxWidth: '100%', maxHeight: '100%', width: ratio >= 1 ? '100%' : 'auto', height: ratio >= 1 ? 'auto' : '100%' } : { width: '100%', height: '100%' }),
@@ -117,7 +224,25 @@ export function Viewport(): JSX.Element {
   )
 
   return (
-    <div className="viewport" ref={wrap}>
+    <div
+      className="viewport"
+      ref={wrap}
+      onPointerDownCapture={(e) => {
+        if (e.button === 2) rightDown.current = { x: e.clientX, y: e.clientY }
+      }}
+      onPointerUpCapture={(e) => {
+        // Right-drag pans the view, so the menu opens on release, and only if the mouse barely moved.
+        // (The native contextmenu event fires on press on macOS and Linux, too early to tell.)
+        const d = rightDown.current
+        if (e.button !== 2 || !d) return
+        rightDown.current = null
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4 || exporting) return
+        const id = pickAt(e.clientX, e.clientY)
+        if (id) useStore.getState().set({ selectedId: id, selectedClipId: null })
+        setMenu({ x: e.clientX, y: e.clientY, items: id ? objectMenu(id) : sceneMenu(groundAt(e.clientX, e.clientY)) })
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
       <div className={`viewport-frame ${view}`} style={style}>
         <Canvas
           flat
@@ -137,6 +262,9 @@ export function Viewport(): JSX.Element {
           <SceneObjects showHelpers={view === 'free' && !exporting} />
           {!exporting && <Gizmo />}
           {view === 'free' && <OrbitControls makeDefault enableDamping dampingFactor={0.12} />}
+          <StudioLight />
+          <Picker />
+          <FocusOnSelected />
           <CameraSwitch />
           <Driver />
         </Canvas>
@@ -147,6 +275,7 @@ export function Viewport(): JSX.Element {
           </div>
         )}
       </div>
+      {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       <div className="viewport-badge">{view === 'camera' ? `Camera view, ${aspect}` : 'Free view'}</div>
     </div>
   )

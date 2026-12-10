@@ -28,13 +28,36 @@ Scene on the left, 3D view in the middle, properties on the right, timeline and 
 
 ### Images as panels
 Import PNG, JPG, WebP, GIF or SVG with the button, Ctrl+I, or by dragging onto the window. Each one
-becomes a textured panel at its real aspect ratio. There are also box, sphere and plane shapes.
+becomes a textured panel at its real aspect ratio.
+
+### Shapes and finishes
+13 shapes from the **Shapes** menu or a right-click: box, sphere, plane, cylinder, cone, pyramid, torus,
+ring, disc, capsule, gem, star and heart. Give any of them a finish: matte, glossy, metal, glow (ignores
+lighting) or wire. Add a **Star field** for an instant space backdrop.
+
+<img src="docs/media/shapes.png" alt="Every shape in different finishes over a star field">
+
+### Right-click menus
+Right-click empty space to add anything right where you clicked, paste, or toggle the grid and guides.
+Right-click an object (in the view or the scene list) to copy, duplicate, rename, hide, focus it, add a
+transition or a motion, change its finish, move it in front of the camera or reset it. Menus work with the
+arrow keys too.
+
+<img src="docs/media/right-click.png" alt="Right-click menu on a torus with the Bring in submenu open">
 
 ### Camera
 Move it, aim it at a point or an object, roll it, and zoom it (field of view). **Camera view** (C) shows
 exactly what gets exported.
 
 <img src="docs/media/camera-view.png" alt="Camera view showing the exact frame that will be exported">
+
+### Timeline with no end
+The timeline keeps going as far as you scroll. Keyframes or audio placed past the end make the video
+longer on their own. Drag the **End** marker to trim it (the part after the end is shaded and not
+exported), double-click it or press **Fit length** to fit the video to what's in it, and **Show all** to
+zoom out to everything. Videos can be up to an hour long.
+
+<img src="docs/media/timeline.png" alt="A 42 second timeline trimmed to 30 seconds with the playhead past the end">
 
 ### Keyframes and speed curves
 With Auto-key on, changing any value at a new time sets a keyframe. The diamond next to each value adds
@@ -59,13 +82,15 @@ fade out. Audio plays in sync while you preview and is mixed into the exported M
 <img src="docs/media/audio.png" alt="Audio lane with a waveform under the timeline">
 
 ### Transitions
-One-click fly in/out, drop, rise, spin, zoom punch, pop, flip, swing, fade, shrink, plus type on/off for
-text.
+32 one-click transitions. Bring in: fly in from either side, drop, rise, slide up or down, spin, zoom
+punch, pop, elastic pop, flip, swing, stretch, roll, unfold, from far away, tilt up and fade. Take out:
+fly out left, right or up, fall away, sink, spin, flip, roll, squash away, fly at the camera, shrink and
+fade. Plus type on and type off for text.
 
 ### Scripting window
 Visual scripting in its own window (Scripting button or Ctrl+K), so you can put it on a second monitor.
 Connect blocks to make motion that keeps going on top of your keyframes: spin, float, pulse, wobble and
-orbit, plus math blocks (time, number, add, multiply, wave) wired to any property. Every block shows its
+orbit, shake, bounce, heartbeat, flicker and sway, plus math blocks (time, number, add, multiply, wave) wired to any property. Every block shows its
 live value at the playhead.
 
 <img src="docs/media/scripting.png" alt="Scripting window with Float and Wobble blocks wired to outputs">
@@ -101,6 +126,7 @@ Open with the gear in the toolbar or Ctrl+,.
 - Asks before closing or switching projects with unsaved changes.
 - Remembers the window's size and position.
 - Double-click a name in the scene list to rename it, and drag to reorder.
+- Copy and paste objects (Ctrl+C / Ctrl+V) with their animation and effects, and F to focus the view on one.
 
 ## Shortcuts
 
@@ -112,7 +138,10 @@ Open with the gear in the toolbar or Ctrl+,.
 | C | Toggle camera view |
 | T | Add text |
 | , / . | Previous / next keyframe |
+| F | Focus the view on the selection |
 | F2 | Rename selected |
+| Ctrl+C / Ctrl+V | Copy / paste objects |
+| Right-click | Add menu, or the object's menu |
 | ? | Show all shortcuts |
 | Ctrl+, | Settings |
 | Delete | Delete selected keyframe or object |
@@ -146,10 +175,17 @@ Start screen, settings, recent projects, crash recovery and the close prompt:
 node tests/e2e/settings.mjs ./out-e2e-settings
 ```
 
+Right-click menus, shapes, copy/paste and the open-ended timeline:
+
+```bash
+node tests/e2e/editing.mjs ./out-e2e-editing
+```
+
 Regenerate the screenshots and GIFs in `docs/media` (needs a build first):
 
 ```bash
 node scripts/readme-media.mjs <folder with sunset.png, glow.png, city.png, beat.mp3> <output folder>
+node scripts/readme-media-shapes.mjs docs/media
 ```
 
 ## Releasing

@@ -1,8 +1,12 @@
 import { useStore } from '../store'
+import { useState } from 'react'
 import { Icon } from './icons'
+import { Menu } from './Menu'
+import { addItems } from './sceneMenus'
 
 export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
   const s = useStore()
+  const [shapes, setShapes] = useState<{ x: number; y: number } | null>(null)
   return (
     <header className="toolbar">
       <div className="brand" title="Orbit Cut">
@@ -32,9 +36,19 @@ export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
         </button>
         <button className="tb-btn" onClick={s.addText} title="Add text (T)"><Icon name="text" /> Text</button>
         <button className="tb-btn" onClick={async () => s.addSounds(await window.api.importAudio())} title="Import music or sound"><Icon name="music" /> Audio</button>
-        <button className="icon-btn" onClick={() => s.addObject('box')} title="Add box"><Icon name="box" /></button>
-        <button className="icon-btn" onClick={() => s.addObject('sphere')} title="Add sphere"><Icon name="sphere" /></button>
-        <button className="icon-btn" onClick={() => s.addObject('plane')} title="Add plane"><Icon name="plane" /></button>
+        <button
+          className={`tb-btn ${shapes ? 'on' : ''}`}
+          aria-haspopup="menu"
+          aria-expanded={!!shapes}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            setShapes(shapes ? null : { x: r.left, y: r.bottom + 4 })
+          }}
+          title="Add a shape or a star field (or right-click the 3D view)"
+        >
+          <Icon name="shapes" /> Shapes
+        </button>
+        {shapes && <Menu x={shapes.x} y={shapes.y} items={addItems().slice(4)} onClose={() => setShapes(null)} />}
       </nav>
 
       <nav className="tb-group seg" aria-label="Gizmo">

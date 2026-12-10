@@ -6,6 +6,7 @@ import { CurveEditor } from './CurveEditor'
 import { Icon } from './icons'
 import { AudioLanes } from './AudioLanes'
 import { ClipPanel } from './ClipPanel'
+import { contentEnd, MAX_DURATION, rulerLabel, rulerSteps } from '../core/timeline'
 
 const LABEL_W = 190
 
@@ -24,6 +25,8 @@ export function Timeline(): JSX.Element {
   const selectedClipId = useStore((s) => s.selectedClipId)
   const { set, setTime, beginEdit, moveKey } = useStore.getState()
   const [pps, setPps] = useState(120)
+  const [reach, setReach] = useState(0) // extra seconds revealed by scrolling right
+  const [viewW, setViewW] = useState(1000)
   const lane = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -36,14 +39,35 @@ export function Timeline(): JSX.Element {
       setPps((v) => Math.max(20, Math.min(400, Math.round(v * (e.deltaY < 0 ? 1.15 : 1 / 1.15)))))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
+    // Scrolling near the right edge reveals more timeline, so it never runs out.
+    const onScroll = (): void => {
+      if (el.scrollLeft + el.clientWidth > el.scrollWidth - 120) setReach((r) => Math.min(MAX_DURATION, r + 10))
+    }
+    el.addEventListener('scroll', onScroll)
+    const ro = new ResizeObserver(() => setViewW(el.clientWidth - LABEL_W))
+    ro.observe(el)
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('scroll', onScroll)
+      ro.disconnect()
+    }
   }, [])
+
+  // While playing, keep the playhead in view.
+  useEffect(() => {
+    const el = scroller.current
+    if (!el || !playing) return
+    const x = time * pps
+    if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - LABEL_W - 40) el.scrollLeft = Math.max(0, x - 40)
+  }, [time, playing, pps])
   const dur = project.duration
-  const width = Math.max(dur * pps + 40, 300)
+  // Open-ended: always show past the video end and the last keyframe, plus whatever you've scrolled to.
+  const viewEnd = Math.min(MAX_DURATION, Math.max(dur, contentEnd(project), time) + Math.max(10, viewW / pps) + reach)
+  const width = viewEnd * pps
 
   const timeAt = (clientX: number): number => {
     const r = lane.current!.getBoundingClientRect()
-    return Math.max(0, Math.min(dur, (clientX - r.left) / pps))
+    return Math.max(0, Math.min(viewEnd, (clientX - r.left) / pps))
   }
   const snap = (t: number): number => Math.round(t * project.fps) / project.fps
 
@@ -70,7 +94,7 @@ export function Timeline(): JSX.Element {
         moved = true
         beginEdit()
       }
-      let t = Math.max(0, Math.min(dur, t0 + (m.clientX - x0) / pps))
+      let t = Math.max(0, Math.min(MAX_DURATION, t0 + (m.clientX - x0) / pps))
       // Snap to whole frames (setting; hold Alt to drag freely), and pull toward the playhead.
       if (useSettings.getState().settings.keySnap && !m.altKey) t = snap(t)
       const head = useStore.getState().time
@@ -86,9 +110,28 @@ export function Timeline(): JSX.Element {
     window.addEventListener('pointerup', up)
   }
 
+  const steps = rulerSteps(pps)
   const ticks: number[] = []
-  const stepT = pps > 160 ? 0.25 : pps > 70 ? 0.5 : pps > 35 ? 1 : 2
-  for (let t = 0; t <= dur + 1e-6; t += stepT) ticks.push(+t.toFixed(3))
+  for (let i = 0; i * steps.minor <= viewEnd + 1e-6; i++) ticks.push(+(i * steps.minor).toFixed(3))
+  const isMajor = (t: number): boolean => Math.abs(t / steps.label - Math.round(t / steps.label)) < 1e-6
+
+  const dragEnd = (e: React.PointerEvent): void => {
+    e.stopPropagation()
+    beginEdit()
+    const move = (m: PointerEvent): void => {
+      let t = timeAt(m.clientX)
+      if (!m.altKey) t = snap(t)
+      const end = contentEnd(useStore.getState().project)
+      if (!m.altKey && end > 0 && Math.abs(t - end) * pps < 8) t = end
+      useStore.getState().setDuration(t, false)
+    }
+    const up = (): void => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
 
   const rows: { obj: SceneObject; prop?: AnimProp }[] = []
   for (const o of project.objects) {
@@ -106,24 +149,37 @@ export function Timeline(): JSX.Element {
         <div className="tl-controls">
           <button className="icon-btn" onClick={() => { set({ playing: false }); setTime(0) }} title="Back to start (Home)"><Icon name="start" /></button>
           <button className="icon-btn play" onClick={() => set({ playing: !playing })} title="Play or pause (Space)"><Icon name={playing ? 'pause' : 'play'} /></button>
-          <span className="timecode">{fmt(time)} <span className="muted">/ {fmt(dur)}</span></span>
+          <span className={`timecode ${time > dur + 1e-6 ? 'past' : ''}`} title={time > dur + 1e-6 ? 'The playhead is past the end of the video' : undefined}>
+            {fmt(time)} <span className="muted">/ {fmt(dur)}</span>
+          </span>
           <label className={`toggle ${autoKey ? 'on' : ''}`} title="When on, changing a value at a new time adds a keyframe automatically">
             <input type="checkbox" checked={autoKey} onChange={(e) => set({ autoKey: e.target.checked })} />
             <span className="rec" /> Auto-key
           </label>
           <div className="spacer" />
+          <button className="tb-btn" onClick={() => useStore.getState().fitDuration()} title="Make the video end where the last keyframe or clip ends">Fit length</button>
+          <button className="tb-btn" onClick={() => setPps(Math.max(4, Math.min(400, (viewW - 60) / Math.max(1, Math.max(dur, contentEnd(project))))))} title="Zoom to show the whole video">Show all</button>
           <span className="muted">Zoom</span>
-          <input type="range" min={20} max={400} value={pps} onChange={(e) => setPps(+e.target.value)} />
+          <input type="range" min={4} max={400} value={pps} onChange={(e) => setPps(+e.target.value)} aria-label="Timeline zoom" />
         </div>
         <div className="tl-scroll" ref={scroller}>
           <div className="tl-grid" style={{ width: LABEL_W + width }}>
             <div className="tl-ruler" style={{ paddingLeft: LABEL_W }}>
               <div className="tl-lane" ref={lane} style={{ width }} onPointerDown={scrub}>
                 {ticks.map((t) => (
-                  <div key={t} className={`tick ${Number.isInteger(t) ? 'major' : ''}`} style={{ left: t * pps }}>
-                    {Number.isInteger(t) && <span>{t}s</span>}
+                  <div key={t} className={`tick ${isMajor(t) ? 'major' : ''}`} style={{ left: t * pps }}>
+                    {isMajor(t) && <span>{rulerLabel(t)}</span>}
                   </div>
                 ))}
+                <div
+                  className="end-marker"
+                  style={{ left: dur * pps }}
+                  onPointerDown={dragEnd}
+                  onDoubleClick={() => useStore.getState().fitDuration()}
+                  title={`Video ends at ${rulerLabel(dur)}. Drag to change, double-click to fit to the last keyframe or clip.`}
+                >
+                  <span>End</span>
+                </div>
               </div>
             </div>
             {rows.map(({ obj, prop }) => {
@@ -178,6 +234,7 @@ export function Timeline(): JSX.Element {
               )
             })}
             <AudioLanes pps={pps} labelW={LABEL_W} width={width} snap={snap} />
+            <div className="past-end" style={{ left: LABEL_W + dur * pps }} aria-hidden />
             <div className="playhead" style={{ left: LABEL_W + time * pps }} />
           </div>
         </div>

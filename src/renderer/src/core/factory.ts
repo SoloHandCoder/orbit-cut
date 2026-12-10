@@ -15,7 +15,11 @@ export function newClip(sound: SoundAsset, start = 0): AudioClip {
 }
 
 export function newObject(kind: ObjectKind, extra: Partial<SceneObject> = {}): SceneObject {
-  const names: Record<ObjectKind, string> = { image: 'Image', box: 'Box', sphere: 'Sphere', plane: 'Plane', camera: 'Camera', text: 'Text' }
+  const names: Record<ObjectKind, string> = {
+    image: 'Image', box: 'Box', sphere: 'Sphere', plane: 'Plane', camera: 'Camera', text: 'Text',
+    cylinder: 'Cylinder', cone: 'Cone', pyramid: 'Pyramid', torus: 'Torus', ring: 'Ring', disc: 'Disc',
+    capsule: 'Capsule', gem: 'Gem', star: 'Star', heart: 'Heart', particles: 'Star field'
+  }
   return {
     id: uid('o'), name: names[kind], kind, color: '#7c5cff', visible: true,
     base: { ...DEFAULT_VALUES }, tracks: {}, graph: { nodes: [], edges: [] }, ...extra

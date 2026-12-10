@@ -25,7 +25,15 @@ export interface Keyframe { id: string; t: number; v: number; ease: Ease }
 
 export type Tracks = Partial<Record<AnimProp, Keyframe[]>>
 
-export type ObjectKind = 'image' | 'box' | 'sphere' | 'plane' | 'camera' | 'text'
+export const SHAPE_KINDS = [
+  'box', 'sphere', 'plane', 'cylinder', 'cone', 'pyramid', 'torus', 'ring', 'disc', 'capsule', 'gem', 'star', 'heart'
+] as const
+export type ShapeKind = (typeof SHAPE_KINDS)[number]
+export type ObjectKind = ShapeKind | 'image' | 'camera' | 'text' | 'particles'
+export const isShape = (k: ObjectKind): k is ShapeKind => (SHAPE_KINDS as readonly string[]).includes(k)
+
+/** How a shape's surface looks. */
+export type Finish = 'matte' | 'glossy' | 'metal' | 'glow' | 'wire'
 
 export interface TextStyle {
   content: string
@@ -62,6 +70,7 @@ export interface NodeGraph { nodes: GNode[]; edges: GEdge[] }
 export type GNodeType =
   | 'time' | 'number' | 'add' | 'multiply' | 'sin'
   | 'spin' | 'bob' | 'pulse' | 'wobble' | 'orbit' | 'output'
+  | 'shake' | 'bounce' | 'heartbeat' | 'flicker' | 'sway'
 
 export type OutputTarget = AnimProp | 'scale'
 
@@ -72,6 +81,8 @@ export interface SceneObject {
   imageId?: string
   text?: TextStyle
   color: string
+  /** Shapes only; matte when missing. */
+  finish?: Finish
   visible: boolean
   base: Record<AnimProp, number>
   tracks: Tracks

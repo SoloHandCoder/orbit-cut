@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useStore } from '../store'
 import { evaluateObject } from '../core/evaluate'
-import type { SceneObject } from '../core/types'
+import { isShape, type SceneObject } from '../core/types'
+import { DOUBLE_SIDED, shapeGeometry, starfieldGeometry } from './shapes'
 import { applyToCamera, applyToMesh } from './applyTransform'
 import { appliers } from './registry'
 import { getTexture } from './textures'
@@ -12,6 +13,27 @@ import { revealCount } from '../core/text'
 export const HELPER_LAYER = 1
 
 export const meshRefs = new Map<string, THREE.Object3D>()
+
+
+let starfield: THREE.BufferGeometry | null = null
+let starDot: THREE.Texture | null = null
+/** Soft round dot, so stars near the camera read as glows rather than squares. */
+function starDotTexture(): THREE.Texture {
+  if (starDot) return starDot
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d')!
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  grad.addColorStop(0, 'rgba(255,255,255,1)')
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.85)')
+  grad.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = grad
+  g.fillRect(0, 0, 64, 64)
+  starDot = new THREE.CanvasTexture(c)
+  starDot.colorSpace = THREE.SRGBColorSpace
+  return starDot
+}
+const noRaycast = (): void => {}
 
 function ObjectMesh({ obj }: { obj: SceneObject }): JSX.Element {
   const ref = useRef<THREE.Mesh>(null)
@@ -45,6 +67,16 @@ function ObjectMesh({ obj }: { obj: SceneObject }): JSX.Element {
     if (e.delta < 4) select({ selectedId: obj.id })
   }
 
+  if (obj.kind === 'particles') {
+    starfield ??= starfieldGeometry()
+    // Not clickable: it fills the whole view and would swallow clicks meant for other things.
+    return (
+      <points ref={ref as never} geometry={starfield} raycast={noRaycast}>
+        <pointsMaterial ref={matRef as never} color={obj.color} map={starDotTexture()} size={0.16} sizeAttenuation transparent alphaTest={0.01} depthWrite={false} toneMapped={false} />
+      </points>
+    )
+  }
+
   if (obj.kind === 'image') {
     const tex = image ? getTexture(image.id, image.dataUrl) : null
     return (
@@ -54,12 +86,24 @@ function ObjectMesh({ obj }: { obj: SceneObject }): JSX.Element {
       </mesh>
     )
   }
+  if (!isShape(obj.kind)) return <group />
+  const side = DOUBLE_SIDED.has(obj.kind) ? THREE.DoubleSide : THREE.FrontSide
+  const finish = obj.finish ?? 'matte'
   return (
-    <mesh ref={ref} onClick={onClick} castShadow receiveShadow>
-      {obj.kind === 'box' && <boxGeometry args={[1, 1, 1]} />}
-      {obj.kind === 'sphere' && <sphereGeometry args={[0.6, 48, 32]} />}
-      {obj.kind === 'plane' && <planeGeometry args={[1, 1]} />}
-      <meshStandardMaterial ref={matRef as never} color={obj.color} roughness={0.45} metalness={0.1} side={obj.kind === 'plane' ? THREE.DoubleSide : THREE.FrontSide} />
+    <mesh ref={ref} geometry={shapeGeometry(obj.kind)} onClick={onClick}>
+      {finish === 'glow' || finish === 'wire' ? (
+        <meshBasicMaterial key={finish} ref={matRef as never} color={obj.color} wireframe={finish === 'wire'} side={side} toneMapped={false} />
+      ) : (
+        <meshStandardMaterial
+          key="std"
+          ref={matRef as never}
+          color={obj.color}
+          roughness={finish === 'glossy' ? 0.12 : finish === 'metal' ? 0.22 : 0.55}
+          metalness={finish === 'metal' ? 1 : 0.05}
+          flatShading={obj.kind === 'gem'}
+          side={side}
+        />
+      )}
     </mesh>
   )
 }

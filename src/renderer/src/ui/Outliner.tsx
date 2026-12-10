@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { Icon, KIND_ICON } from './icons'
+import { Menu, type MenuItem } from './Menu'
+import { objectMenu, sceneMenu } from './sceneMenus'
 
 const DRAG_TYPE = 'application/x-orbit-object'
 
@@ -36,6 +38,7 @@ export function Outliner(): JSX.Element {
   const updateObject = useStore((s) => s.updateObject)
   const reorder = useStore((s) => s.reorderObject)
   const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
 
   const finishRename = (id: string, v: string | null): void => {
     set({ renamingId: null })
@@ -44,7 +47,14 @@ export function Outliner(): JSX.Element {
   }
 
   return (
-    <aside className="panel outliner">
+    <aside
+      className="panel outliner"
+      onContextMenu={(e) => {
+        e.preventDefault()
+        setMenu({ x: e.clientX, y: e.clientY, items: sceneMenu() })
+      }}
+    >
+      {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       <div className="panel-head">
         <h2>Scene</h2>
         <span className="muted">{objects.length}</span>
@@ -60,6 +70,12 @@ export function Outliner(): JSX.Element {
               className={cls}
               onClick={() => set({ selectedId: o.id })}
               onDoubleClick={() => set({ renamingId: o.id })}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                set({ selectedId: o.id, selectedClipId: null })
+                setMenu({ x: e.clientX, y: e.clientY, items: objectMenu(o.id) })
+              }}
               draggable={renamingId !== o.id}
               title="Double-click to rename, drag to reorder"
               onDragStart={(e) => {

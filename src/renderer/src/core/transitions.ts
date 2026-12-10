@@ -22,6 +22,14 @@ export const TRANSITIONS = {
   popIn: { label: 'Pop in', dir: 'in', deltas: { sx: { mul: 0 }, sy: { mul: 0 }, sz: { mul: 0 } }, ease: EASE_PRESETS.Overshoot },
   flipIn: { label: 'Flip in', dir: 'in', deltas: { rx: { add: -90 }, opacity: { set: 0 } }, ease: EASE_PRESETS.Overshoot },
   swingIn: { label: 'Swing in', dir: 'in', deltas: { rz: { add: -35 }, px: { add: -3 }, opacity: { set: 0 } }, ease: EASE_PRESETS.Overshoot },
+  slideUp: { label: 'Slide up', dir: 'in', deltas: { py: { add: -2.5 }, opacity: { set: 0 } }, ease: EASE_PRESETS.Smooth },
+  slideDown: { label: 'Slide down', dir: 'in', deltas: { py: { add: 2.5 }, opacity: { set: 0 } }, ease: EASE_PRESETS.Smooth },
+  stretchIn: { label: 'Stretch in', dir: 'in', deltas: { sx: { mul: 0 } }, ease: EASE_PRESETS.Overshoot },
+  rollIn: { label: 'Roll in', dir: 'in', deltas: { px: { add: -6 }, rz: { add: 360 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease out'] },
+  unfold: { label: 'Unfold', dir: 'in', deltas: { ry: { add: -90 }, opacity: { set: 0 } }, ease: EASE_PRESETS.Smooth },
+  fromFar: { label: 'From far away', dir: 'in', deltas: { pz: { add: -15 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease out'] },
+  elasticPop: { label: 'Elastic pop', dir: 'in', deltas: { sx: { mul: 0 }, sy: { mul: 0 }, sz: { mul: 0 } }, ease: EASE_PRESETS['Wind up + overshoot'] },
+  tiltIn: { label: 'Tilt up', dir: 'in', deltas: { rx: { add: 70 }, py: { add: -1.2 }, opacity: { set: 0 } }, ease: EASE_PRESETS.Overshoot },
   typeOn: { label: 'Type on', dir: 'in', deltas: { reveal: { set: 0 } }, ease: EASE_PRESETS.Linear, only: ['text'] },
   fadeIn: { label: 'Fade in', dir: 'in', deltas: { opacity: { set: 0 } }, ease: EASE_PRESETS.Linear },
   typeOff: { label: 'Type off', dir: 'out', deltas: { reveal: { set: 0 } }, ease: EASE_PRESETS.Linear, only: ['text'] },
@@ -29,6 +37,13 @@ export const TRANSITIONS = {
   flyOutRight: { label: 'Fly out →', dir: 'out', deltas: { px: { add: 8 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease in'] },
   flyOutUp: { label: 'Fly out ↑', dir: 'out', deltas: { py: { add: 6 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Wind up'] },
   spinOut: { label: 'Spin out', dir: 'out', deltas: { ry: { add: 360 }, sx: { mul: 0 }, sy: { mul: 0 }, sz: { mul: 0 } }, ease: EASE_PRESETS['Ease in'] },
+  flyOutLeft: { label: 'Fly out ←', dir: 'out', deltas: { px: { add: -8 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease in'] },
+  sinkOut: { label: 'Sink', dir: 'out', deltas: { py: { add: -3 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease in'] },
+  toCamera: { label: 'Fly at camera', dir: 'out', deltas: { pz: { add: 8 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease in'] },
+  flipOut: { label: 'Flip out', dir: 'out', deltas: { rx: { add: 90 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease in'] },
+  rollOut: { label: 'Roll out', dir: 'out', deltas: { px: { add: 6 }, rz: { add: -360 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease in'] },
+  stretchOut: { label: 'Squash away', dir: 'out', deltas: { sx: { mul: 0 }, sy: { mul: 1.3 } }, ease: EASE_PRESETS['Wind up'] },
+  fallAway: { label: 'Fall away', dir: 'out', deltas: { py: { add: -6 }, rz: { add: 25 } }, ease: EASE_PRESETS['Ease in'] },
   zoomOut: { label: 'Shrink away', dir: 'out', deltas: { sx: { mul: 0 }, sy: { mul: 0 }, sz: { mul: 0 } }, ease: EASE_PRESETS['Wind up'] }
 } satisfies Record<string, TransitionSpec>
 

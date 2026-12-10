@@ -6,7 +6,8 @@ import { removeKeyAt, sampleTrack, setKey, moveKey as moveK, TIME_EPS } from './
 import { uid } from './core/ids'
 import { evaluateObject } from './core/evaluate'
 import { fromTemplate, type TemplateId } from './core/templates'
-import type { AnimProp, AudioClip, Ease, ImageAsset, NodeGraph, ObjectKind, Project, SceneObject, SoundAsset, TextStyle } from './core/types'
+import { contentEnd, growDuration, MAX_DURATION } from './core/timeline'
+import type { AnimProp, AudioClip, Ease, Finish, FontAsset, ImageAsset, NodeGraph, ObjectKind, Project, SceneObject, SoundAsset, TextStyle } from './core/types'
 
 export type SettingsSection = 'updates' | 'general' | 'editor' | 'export' | 'performance' | 'shortcuts' | 'about'
 export type GizmoMode = 'translate' | 'rotate' | 'scale'
@@ -44,7 +45,18 @@ interface State {
   updateObject: (id: string, fn: (o: SceneObject) => SceneObject, history?: boolean) => void
   setProp: (id: string, prop: AnimProp, value: number, history?: boolean) => void
   toggleKey: (id: string, prop: AnimProp) => void
-  addObject: (kind: ObjectKind) => void
+  addObject: (kind: ObjectKind, at?: { x: number; y: number; z: number }) => void
+  copySelected: () => void
+  paste: () => void
+  canPaste: () => boolean
+  /** Put position, rotation or scale back to the default and drop its keyframes. */
+  resetTransform: (id: string, part: 'position' | 'rotation' | 'scale') => void
+  /** Move an object to a spot just in front of the camera (keyed if it's animated). */
+  bringToCamera: (id: string) => void
+  setFinish: (id: string, finish: Finish) => void
+  /** Ask the free view to fly to the selected object. */
+  focusSelected: () => void
+  focusNonce: number
   addImages: (imgs: { name: string; dataUrl: string }[]) => Promise<void>
   addText: () => void
   updateText: (id: string, patch: Partial<TextStyle>, history?: boolean) => void
@@ -66,6 +78,9 @@ interface State {
   deleteKey: (sel: KeySel) => void
   setGraph: (id: string, g: NodeGraph, history?: boolean) => void
   setTime: (t: number) => void
+  setDuration: (d: number, history?: boolean) => void
+  /** Set the video length to end right where the last keyframe or clip ends. */
+  fitDuration: () => void
   set: (p: Partial<State>) => void
   newFile: () => Promise<void>
   open: () => Promise<void>
@@ -79,6 +94,8 @@ interface State {
 }
 
 const MAX_HISTORY = 120
+/** Copied object, with the image or font it needs so it can be pasted into another project. */
+let clipboard: { obj: SceneObject; image?: ImageAsset; font?: FontAsset } | null = null
 /** Editor state reset whenever a different project is loaded. */
 const FRESH = { selectedId: null, selectedKey: null, selectedClipId: null, time: 0, playing: false, past: [], future: [] }
 const keyTime = (t: number): number => Math.round(t * 1000) / 1000
@@ -113,12 +130,13 @@ export const useStore = create<State>()((set, get) => ({
   settingsOpen: null,
   shortcutsOpen: false,
   renamingId: null,
+  focusNonce: 0,
   past: [],
   future: [],
 
   edit: (fn, history = true) =>
     set((s) => ({
-      project: fn(s.project),
+      project: growDuration(s.project, fn(s.project)),
       dirty: true,
       ...(history ? { past: [...s.past, s.project].slice(-MAX_HISTORY), future: [] } : {})
     })),
@@ -172,13 +190,82 @@ export const useStore = create<State>()((set, get) => ({
     })
   },
 
-  addObject: (kind) => {
-    const colors = ['#ff4d8d', '#4dd2ff', '#ffd24d', '#7cff6b', '#b18cff']
-    const o = newObject(kind, { color: colors[Math.floor(Math.random() * colors.length)] })
+  addObject: (kind, at) => {
+    const colors = ['#ff4d8d', '#4dd2ff', '#ffd24d', '#7cff6b', '#b18cff', '#ff8a3d']
+    const o = newObject(kind, { color: kind === 'particles' ? '#ffffff' : colors[Math.floor(Math.random() * colors.length)] })
     if (kind === 'plane') { o.base.sx = 3; o.base.sy = 2 }
+    if (at && kind !== 'particles') {
+      o.base.px = +at.x.toFixed(2)
+      o.base.py = +(at.y + 0.5).toFixed(2)
+      o.base.pz = +at.z.toFixed(2)
+    }
     get().edit((p) => ({ ...p, objects: [...p.objects, o] }))
-    set({ selectedId: o.id })
+    set({ selectedId: o.id, selectedKey: null, selectedClipId: null })
   },
+
+  copySelected: () => {
+    const { selectedId, project } = get()
+    const o = project.objects.find((x) => x.id === selectedId)
+    if (!o || o.kind === 'camera') return
+    const font = o.text && project.fonts[o.text.font]
+    clipboard = {
+      obj: JSON.parse(JSON.stringify(o)),
+      image: o.imageId ? project.images[o.imageId] : undefined,
+      font: font || undefined
+    }
+    get().flash(`Copied ${o.name}`)
+  },
+  canPaste: () => clipboard !== null,
+  paste: () => {
+    if (!clipboard) return
+    const { obj, image, font } = clipboard
+    const copy: SceneObject = JSON.parse(JSON.stringify(obj))
+    copy.id = uid('o')
+    const shift = 0.4
+    copy.base.px += shift
+    for (const p of Object.keys(copy.tracks) as AnimProp[]) {
+      copy.tracks[p] = copy.tracks[p]!.map((k) => ({ ...k, id: uid('k'), v: p === 'px' ? k.v + shift : k.v }))
+    }
+    get().edit((p) => ({
+      ...p,
+      // Bring the image or font along when pasting into a different project.
+      images: image && !p.images[image.id] ? { ...p.images, [image.id]: image } : p.images,
+      fonts: font && !p.fonts[font.id] ? { ...p.fonts, [font.id]: font } : p.fonts,
+      objects: [...p.objects, copy]
+    }))
+    set({ selectedId: copy.id })
+  },
+
+  resetTransform: (id, part) => {
+    const props: AnimProp[] = part === 'position' ? ['px', 'py', 'pz'] : part === 'rotation' ? ['rx', 'ry', 'rz'] : ['sx', 'sy', 'sz']
+    get().updateObject(id, (o) => {
+      const fresh = newObject(o.kind)
+      const tracks = { ...o.tracks }
+      const base = { ...o.base }
+      for (const p of props) {
+        delete tracks[p]
+        base[p] = fresh.base[p]
+      }
+      if (o.kind === 'plane' && part === 'scale') { base.sx = 3; base.sy = 2 }
+      return { ...o, tracks, base }
+    })
+  },
+
+  bringToCamera: (id) => {
+    const s = get()
+    const cam = s.project.objects.find((o) => o.id === s.project.cameraId)
+    if (!cam || id === cam.id) return
+    const r = evaluateObject(cam, s.time)
+    const dir = { x: r.tx - r.px, y: r.ty - r.py, z: r.tz - r.pz }
+    const len = Math.hypot(dir.x, dir.y, dir.z) || 1
+    const d = Math.min(4, len)
+    const at = { px: r.px + (dir.x / len) * d, py: r.py + (dir.y / len) * d, pz: r.pz + (dir.z / len) * d }
+    s.beginEdit()
+    for (const [p, v] of Object.entries(at) as [AnimProp, number][]) get().setProp(id, p, +v.toFixed(3), false)
+  },
+
+  setFinish: (id, finish) => get().updateObject(id, (o) => ({ ...o, finish })),
+  focusSelected: () => set((s) => ({ focusNonce: s.focusNonce + 1 })),
 
   addImages: async (imgs) => {
     if (imgs.length === 0) return
@@ -252,7 +339,7 @@ export const useStore = create<State>()((set, get) => ({
 
   fitDurationToAudio: () => {
     const end = Math.max(0, ...get().project.clips.map((c) => c.start + c.length))
-    if (end > 0) get().edit((p) => ({ ...p, duration: Math.round(Math.min(600, end) * 10) / 10 }))
+    if (end > 0) get().edit((p) => ({ ...p, duration: Math.round(Math.min(MAX_DURATION, end) * 10) / 10 }))
   },
 
   removeSelected: () => {
@@ -282,9 +369,6 @@ export const useStore = create<State>()((set, get) => ({
     const { selectedId, time } = get()
     if (!selectedId) return
     get().updateObject(selectedId, (o) => applyT(o, kind, keyTime(time), duration))
-    const end = get().time + duration
-    const p = get().project
-    if (end > p.duration) get().edit((pp) => ({ ...pp, duration: Math.ceil(end) }), false)
   },
 
   setKeyEase: (sel, ease) =>
@@ -340,7 +424,13 @@ export const useStore = create<State>()((set, get) => ({
 
   setGraph: (id, g, history = true) => get().updateObject(id, (o) => ({ ...o, graph: g }), history),
 
-  setTime: (t) => set((s) => ({ time: Math.min(Math.max(0, t), s.project.duration) })),
+  // The playhead can go past the end of the video: the timeline is open-ended.
+  setTime: (t) => set({ time: Math.min(Math.max(0, t), MAX_DURATION) }),
+  setDuration: (d, history = true) => get().edit((p) => ({ ...p, duration: Math.round(Math.min(MAX_DURATION, Math.max(0.5, d)) * 100) / 100 }), history),
+  fitDuration: () => {
+    const end = contentEnd(get().project)
+    if (end > 0) get().setDuration(Math.ceil(end * 10 - 1e-6) / 10)
+  },
   set: (p) => set(p),
 
   newFile: () => get().newFromTemplate('blank'),
