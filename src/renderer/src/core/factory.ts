@@ -23,10 +23,9 @@ export function newProject(): Project {
   const cam = newObject('camera', { name: 'Camera' })
   cam.base.pz = 8
   cam.base.py = 0.5
-  const box = newObject('box', { name: 'Box', color: '#ff4d8d' })
   return {
     version: 1, name: 'Untitled', duration: 6, fps: 30, aspect: '16:9', background: '#0d0f1a',
-    images: {}, objects: [cam, box], cameraId: cam.id
+    images: {}, objects: [cam], cameraId: cam.id
   }
 }
 

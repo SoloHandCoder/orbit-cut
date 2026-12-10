@@ -5,3 +5,4 @@ dist/
 .DS_Store
 *.mp4
 !docs/**/*.mp4
+*.tsbuildinfo

@@ -1,0 +1,131 @@
+import { useEffect, useMemo, useRef } from 'react'
+import * as THREE from 'three'
+import { useStore } from '../store'
+import { evaluateObject } from '../core/evaluate'
+import type { SceneObject } from '../core/types'
+import { applyToCamera, applyToMesh } from './applyTransform'
+import { appliers } from './registry'
+import { getTexture } from './textures'
+
+export const HELPER_LAYER = 1
+
+export const meshRefs = new Map<string, THREE.Object3D>()
+
+function ObjectMesh({ obj }: { obj: SceneObject }): JSX.Element {
+  const ref = useRef<THREE.Mesh>(null)
+  const matRef = useRef<THREE.MeshStandardMaterial | THREE.MeshBasicMaterial>(null)
+  const image = useStore((s) => (obj.imageId ? s.project.images[obj.imageId] : undefined))
+  const select = useStore((s) => s.set)
+
+  useEffect(() => {
+    const mesh = ref.current
+    if (!mesh) return
+    meshRefs.set(obj.id, mesh)
+    appliers.set(obj.id, (t) => {
+      const r = evaluateObject(obj, t)
+      applyToMesh(mesh, r)
+      const m = matRef.current
+      if (m) {
+        m.opacity = r.opacity
+        m.transparent = r.opacity < 1 || obj.kind === 'image'
+        m.depthWrite = r.opacity >= 0.999
+      }
+    })
+    appliers.get(obj.id)!(useStore.getState().time)
+    return () => {
+      appliers.delete(obj.id)
+      meshRefs.delete(obj.id)
+    }
+  }, [obj])
+
+  const onClick = (e: { stopPropagation: () => void; delta: number }): void => {
+    e.stopPropagation()
+    if (e.delta < 4) select({ selectedId: obj.id })
+  }
+
+  if (obj.kind === 'image') {
+    const tex = image ? getTexture(image.id, image.dataUrl) : null
+    return (
+      <mesh ref={ref} onClick={onClick}>
+        <planeGeometry args={[1, 1]} />
+        <meshBasicMaterial ref={matRef as never} map={tex} color={tex ? '#ffffff' : obj.color} side={THREE.DoubleSide} transparent alphaTest={0.01} toneMapped={false} />
+      </mesh>
+    )
+  }
+  return (
+    <mesh ref={ref} onClick={onClick} castShadow receiveShadow>
+      {obj.kind === 'box' && <boxGeometry args={[1, 1, 1]} />}
+      {obj.kind === 'sphere' && <sphereGeometry args={[0.6, 48, 32]} />}
+      {obj.kind === 'plane' && <planeGeometry args={[1, 1]} />}
+      <meshStandardMaterial ref={matRef as never} color={obj.color} roughness={0.45} metalness={0.1} side={obj.kind === 'plane' ? THREE.DoubleSide : THREE.FrontSide} />
+    </mesh>
+  )
+}
+
+/** The scene camera. Exposes itself so the viewport can look through it and the exporter can copy it. */
+export const sceneCamera = new THREE.PerspectiveCamera(50, 16 / 9, 0.05, 1000)
+
+function CameraRig({ obj, showHelper }: { obj: SceneObject; showHelper: boolean }): JSX.Element {
+  const helperRef = useRef<THREE.Group>(null)
+  const line = useMemo(() => {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3))
+    const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: '#ffd24d', transparent: true, opacity: 0.45 }))
+    l.layers.set(HELPER_LAYER)
+    l.frustumCulled = false
+    return l
+  }, [])
+  const lineRef = useRef<THREE.Line>(line)
+  const select = useStore((s) => s.set)
+  useEffect(() => {
+    meshRefs.set(obj.id, helperRef.current!)
+    appliers.set(obj.id, (t) => {
+      const r = evaluateObject(obj, t)
+      applyToCamera(sceneCamera, r)
+      const g = helperRef.current
+      if (g) {
+        g.position.copy(sceneCamera.position)
+        g.quaternion.copy(sceneCamera.quaternion)
+      }
+      const l = lineRef.current
+      if (l) {
+        const pos = l.geometry.getAttribute('position') as THREE.BufferAttribute
+        pos.setXYZ(0, r.px, r.py, r.pz)
+        pos.setXYZ(1, r.tx, r.ty, r.tz)
+        pos.needsUpdate = true
+      }
+    })
+    appliers.get(obj.id)!(useStore.getState().time)
+    return () => {
+      appliers.delete(obj.id)
+      meshRefs.delete(obj.id)
+    }
+  }, [obj])
+  return (
+    <>
+      <group ref={helperRef} visible={showHelper} onClick={(e) => { e.stopPropagation(); select({ selectedId: obj.id }) }}>
+        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, -0.25]} layers={HELPER_LAYER}>
+          <coneGeometry args={[0.28, 0.5, 4, 1, true]} />
+          <meshBasicMaterial color="#ffd24d" wireframe />
+        </mesh>
+        <mesh layers={HELPER_LAYER}>
+          <boxGeometry args={[0.3, 0.22, 0.22]} />
+          <meshBasicMaterial color="#ffd24d" />
+        </mesh>
+      </group>
+      <primitive object={line} visible={showHelper} />
+    </>
+  )
+}
+
+export function SceneObjects({ showHelpers }: { showHelpers: boolean }): JSX.Element {
+  const objects = useStore((s) => s.project.objects)
+  const cameraId = useStore((s) => s.project.cameraId)
+  return (
+    <>
+      {objects.map((o) =>
+        o.id === cameraId ? <CameraRig key={o.id} obj={o} showHelper={showHelpers} /> : <ObjectMesh key={o.id} obj={o} />
+      )}
+    </>
+  )
+}

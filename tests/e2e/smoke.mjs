@@ -1,0 +1,89 @@
+// End-to-end smoke test: launches the built app, builds a small scene, exports an MP4.
+// Usage: npm run build && xvfb-run -a node tests/e2e/smoke.mjs <image1> <image2> <outDir>
+// Without a GPU (CI/containers) set SOFTWARE_GL=1.
+import { createRequire } from 'module'
+import { execSync } from 'child_process'
+const req = createRequire(import.meta.url)
+let pw
+try { pw = req('playwright') } catch { pw = req(execSync('npm root -g').toString().trim() + '/playwright') }
+const electron = pw._electron
+import { readFileSync } from 'fs'
+import { join, resolve } from 'path'
+
+const [img1, img2, outDir] = process.argv.slice(2)
+const shot = (page, name) => page.screenshot({ path: join(outDir, `${name}.png`) })
+const toDataUrl = (p) => `data:image/png;base64,${readFileSync(p).toString('base64')}`
+
+// APP_EXE=path/to/packaged/app tests the packaged build instead of out/.
+const exe = process.env.APP_EXE ? resolve(process.env.APP_EXE) : req(resolve('node_modules/electron'))
+const app = await electron.launch({ executablePath: exe, args: [...(process.env.APP_EXE ? [] : [resolve('out/main/index.js')]), '--no-sandbox', ...(process.env.SOFTWARE_GL ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : [])], cwd: resolve('.') })
+const page = await app.firstWindow()
+const errors = []
+page.on('pageerror', (e) => errors.push(String(e)))
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+await page.setViewportSize({ width: 1500, height: 920 }).catch(() => {})
+await page.waitForSelector('.toolbar')
+await page.waitForTimeout(800)
+await shot(page, '01-start')
+
+// Import two images as panels
+await page.evaluate(async ([a, b]) => {
+  await window.__orbit.getState().addImages([{ name: 'Pattern', dataUrl: a }, { name: 'Fractal', dataUrl: b }])
+}, [toDataUrl(img1), toDataUrl(img2)])
+await page.waitForTimeout(500)
+
+// Animate: transitions on both images, camera move, spin behavior
+await page.evaluate(() => {
+  const s = window.__orbit.getState()
+  const [, img1, img2] = s.project.objects
+  s.set({ selectedId: img1.id, time: 0 })
+  s.applyTransition('flyInLeft', 1)
+  s.set({ selectedId: img2.id, time: 0.5 })
+  s.applyTransition('dropIn', 1)
+  s.set({ time: 3 })
+  s.applyTransition('spinOut', 1)
+  const cam = s.project.objects[0]
+  s.set({ selectedId: cam.id, time: 4 })
+  window.__orbit.getState().setProp(cam.id, 'px', 3)
+  window.__orbit.getState().setProp(cam.id, 'pz', 6)
+  window.__orbit.getState().set({ selectedId: img1.id, time: 1.5 })
+})
+await page.click('text=Spin forever')
+await page.waitForTimeout(400)
+await shot(page, '02-scene')
+
+// Open a speed curve: click the first segment
+await page.locator('.segment').first().click()
+await page.waitForTimeout(200)
+await page.click('.preset >> text=Overshoot')
+await page.waitForTimeout(200)
+await shot(page, '03-curve')
+
+// Camera view
+await page.click('text=🎥 Camera')
+await page.waitForTimeout(400)
+await shot(page, '04-camera-view')
+
+// Node editor
+await page.click('.tabs >> text=Node editor')
+await page.waitForTimeout(800)
+await shot(page, '05-nodes')
+await page.click('.tabs >> text=Timeline')
+
+// Export (stub the save dialog in the main process)
+const outFile = join(outDir, 'export.mp4')
+await app.evaluate(({ dialog }, file) => {
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: file })
+}, outFile)
+await page.evaluate(() => window.__orbit.getState().edit((p) => ({ ...p, duration: 4 })))
+await page.click('text=Export MP4')
+await page.click('.modal >> text=720p')
+await page.waitForTimeout(200)
+await shot(page, '06-export-dialog')
+const t0 = Date.now()
+await page.click('.modal >> text=Export…')
+await page.waitForSelector('text=Exported in', { timeout: 180000 })
+console.log(`export took ${((Date.now() - t0) / 1000).toFixed(1)}s`)
+await shot(page, '07-export-done')
+console.log('errors:', JSON.stringify(errors, null, 1))
+await app.close()
