@@ -1,21 +1,22 @@
 import { useState } from 'react'
 import { useStore } from '../store'
-import { TRANSITIONS, type TransitionKind } from '../core/transitions'
+import { TRANSITIONS, transitionAllowed, type TransitionKind } from '../core/transitions'
 import { Icon } from './icons'
 
 const ICONS: Record<TransitionKind, string> = {
   flyInLeft: 'inLeft', flyInRight: 'inRight', dropIn: 'drop', riseIn: 'rise', spinIn: 'spinIn', zoomPunch: 'zoom', popIn: 'pop',
-  flipIn: 'flip', swingIn: 'swing', fadeIn: 'fade', fadeOut: 'fade', flyOutRight: 'outRight', flyOutUp: 'outUp', spinOut: 'spinOut', zoomOut: 'shrink'
+  flipIn: 'flip', swingIn: 'swing', fadeIn: 'fade', typeOn: 'typeOn', typeOff: 'typeOff', fadeOut: 'fade', flyOutRight: 'outRight', flyOutUp: 'outUp', spinOut: 'spinOut', zoomOut: 'shrink'
 }
 
 export function TransitionsPanel(): JSX.Element {
   const [dur, setDur] = useState(0.8)
   const apply = useStore((s) => s.applyTransition)
   const time = useStore((s) => s.time)
+  const kind = useStore((s) => s.project.objects.find((o) => o.id === s.selectedId)?.kind ?? 'box')
   const entries = Object.entries(TRANSITIONS) as [TransitionKind, (typeof TRANSITIONS)[TransitionKind]][]
   const group = (dir: 'in' | 'out'): JSX.Element => (
     <div className="tile-grid">
-      {entries.filter(([, t]) => t.dir === dir).map(([k, t]) => (
+      {entries.filter(([, t]) => t.dir === dir && transitionAllowed(t, kind)).map(([k, t]) => (
         <button key={k} className="tile" onClick={() => apply(k, dur)}>
           <Icon name={ICONS[k]} size={18} />
           <span>{t.label.replace(/ [←→↑]$/, '')}{t.label.match(/[←→↑]$/) ? <em>{t.label.slice(-1)}</em> : null}</span>

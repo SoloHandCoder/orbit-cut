@@ -3,6 +3,8 @@ import { useStore, type KeySel } from '../store'
 import { PROP_LABELS, type AnimProp, type SceneObject } from '../core/types'
 import { CurveEditor } from './CurveEditor'
 import { Icon } from './icons'
+import { AudioLanes } from './AudioLanes'
+import { ClipPanel } from './ClipPanel'
 
 const LABEL_W = 190
 
@@ -18,6 +20,7 @@ export function Timeline(): JSX.Element {
   const autoKey = useStore((s) => s.autoKey)
   const selectedId = useStore((s) => s.selectedId)
   const selectedKey = useStore((s) => s.selectedKey)
+  const selectedClipId = useStore((s) => s.selectedClipId)
   const { set, setTime, beginEdit, moveKey } = useStore.getState()
   const [pps, setPps] = useState(120)
   const lane = useRef<HTMLDivElement>(null)
@@ -44,7 +47,7 @@ export function Timeline(): JSX.Element {
 
   const dragKey = (sel: KeySel, t0: number) => (e: React.PointerEvent): void => {
     e.stopPropagation()
-    set({ selectedKey: sel, selectedId: sel.objId, playing: false })
+    set({ selectedKey: sel, selectedId: sel.objId, selectedClipId: null, playing: false })
     const x0 = e.clientX
     let moved = false
     const move = (m: PointerEvent): void => {
@@ -135,7 +138,7 @@ export function Timeline(): JSX.Element {
                           title="Click to edit the speed curve"
                           onPointerDown={(e) => {
                             e.stopPropagation()
-                            set({ selectedKey: { objId: obj.id, prop, keyId: k.id } })
+                            set({ selectedKey: { objId: obj.id, prop, keyId: k.id }, selectedClipId: null })
                           }}
                         >
                           <svg viewBox="0 0 20 10" preserveAspectRatio="none"><path d={`M0,10 C${k.ease.x1 * 20},${10 - k.ease.y1 * 10} ${k.ease.x2 * 20},${10 - k.ease.y2 * 10} 20,0`} /></svg>
@@ -155,11 +158,12 @@ export function Timeline(): JSX.Element {
                 </div>
               )
             })}
+            <AudioLanes pps={pps} labelW={LABEL_W} width={width} snap={snap} />
             <div className="playhead" style={{ left: LABEL_W + time * pps }} />
           </div>
         </div>
       </div>
-      {selectedKey ? <CurveEditor sel={selectedKey} /> : (
+      {selectedClipId ? <ClipPanel id={selectedClipId} /> : selectedKey ? <CurveEditor sel={selectedKey} /> : (
         <div className="curve-editor empty">
           <strong>Speed curve</strong>
           <p className="hint">Click the bar between two keyframes to shape how fast the move goes, like CapCut's curve. Select an object to see its keyframes.</p>

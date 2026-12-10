@@ -1,10 +1,11 @@
 import { create } from 'zustand'
 import { applyTransition as applyT, type TransitionKind } from './core/transitions'
-import { imageObject, newObject, newProject, parseProject } from './core/factory'
+import { imageObject, newClip, newObject, newProject, parseProject, textObject } from './core/factory'
+import { audio } from './audio/engine'
 import { removeKeyAt, sampleTrack, setKey, moveKey as moveK, TIME_EPS } from './core/tracks'
 import { uid } from './core/ids'
 import { evaluateObject } from './core/evaluate'
-import type { AnimProp, Ease, ImageAsset, NodeGraph, ObjectKind, Project, SceneObject } from './core/types'
+import type { AnimProp, AudioClip, Ease, ImageAsset, NodeGraph, ObjectKind, Project, SceneObject, SoundAsset, TextStyle } from './core/types'
 
 export type GizmoMode = 'translate' | 'rotate' | 'scale'
 export interface KeySel { objId: string; prop: AnimProp; keyId: string }
@@ -15,6 +16,7 @@ interface State {
   dirty: boolean
   selectedId: string | null
   selectedKey: KeySel | null
+  selectedClipId: string | null
   time: number
   playing: boolean
   autoKey: boolean
@@ -37,6 +39,13 @@ interface State {
   toggleKey: (id: string, prop: AnimProp) => void
   addObject: (kind: ObjectKind) => void
   addImages: (imgs: { name: string; dataUrl: string }[]) => Promise<void>
+  addText: () => void
+  updateText: (id: string, patch: Partial<TextStyle>, history?: boolean) => void
+  addFont: (f: { name: string; dataUrl: string }) => string
+  addSounds: (files: { name: string; dataUrl: string }[]) => Promise<void>
+  updateClip: (id: string, patch: Partial<AudioClip>, history?: boolean) => void
+  removeClip: (id: string) => void
+  fitDurationToAudio: () => void
   removeSelected: () => void
   duplicateSelected: () => void
   applyTransition: (kind: TransitionKind, duration: number) => void
@@ -72,6 +81,7 @@ export const useStore = create<State>()((set, get) => ({
   dirty: false,
   selectedId: null,
   selectedKey: null,
+  selectedClipId: null,
   time: 0,
   playing: false,
   autoKey: true,
@@ -167,8 +177,65 @@ export const useStore = create<State>()((set, get) => ({
     set({ selectedId: objs[objs.length - 1].id })
   },
 
+  addText: () => {
+    const o = textObject('Your text')
+    get().edit((p) => ({ ...p, objects: [...p.objects, o] }))
+    set({ selectedId: o.id, inspectorTab: 'properties' })
+  },
+
+  updateText: (id, patch, history = true) =>
+    get().updateObject(id, (o) => {
+      const text = { ...o.text!, ...patch }
+      const autoName = o.name === (o.text?.content.split('\n')[0].slice(0, 24) || 'Text')
+      return { ...o, text, name: autoName && patch.content !== undefined ? patch.content.split('\n')[0].slice(0, 24) || 'Text' : o.name }
+    }, history),
+
+  addFont: (f) => {
+    const existing = Object.values(get().project.fonts).find((x) => x.name === f.name)
+    if (existing) return existing.id
+    const id = uid('font')
+    get().edit((p) => ({ ...p, fonts: { ...p.fonts, [id]: { id, name: f.name, dataUrl: f.dataUrl } } }))
+    return id
+  },
+
+  addSounds: async (files) => {
+    for (const f of files) {
+      const id = uid('snd')
+      let duration = 0
+      try {
+        duration = (await audio.load({ id, dataUrl: f.dataUrl })).duration
+      } catch {
+        alert(`"${f.name}" could not be read as audio.`)
+        continue
+      }
+      const sound: SoundAsset = { id, name: f.name, dataUrl: f.dataUrl, duration }
+      const start = get().project.clips.length ? Math.round(get().time * 1000) / 1000 : 0
+      const clip = newClip(sound, start)
+      get().edit((p) => ({ ...p, sounds: { ...p.sounds, [id]: sound }, clips: [...p.clips, clip] }))
+      set({ selectedClipId: clip.id, selectedKey: null })
+    }
+  },
+
+  updateClip: (id, patch, history = true) =>
+    get().edit((p) => ({ ...p, clips: p.clips.map((c) => (c.id === id ? { ...c, ...patch } : c)) }), history),
+
+  removeClip: (id) => {
+    get().edit((p) => {
+      const clips = p.clips.filter((c) => c.id !== id)
+      const used = new Set(clips.map((c) => c.soundId))
+      return { ...p, clips, sounds: Object.fromEntries(Object.entries(p.sounds).filter(([sid]) => used.has(sid))) }
+    })
+    set({ selectedClipId: null })
+  },
+
+  fitDurationToAudio: () => {
+    const end = Math.max(0, ...get().project.clips.map((c) => c.start + c.length))
+    if (end > 0) get().edit((p) => ({ ...p, duration: Math.round(Math.min(600, end) * 10) / 10 }))
+  },
+
   removeSelected: () => {
-    const { selectedId, project } = get()
+    const { selectedId, project, selectedClipId } = get()
+    if (selectedClipId) return get().removeClip(selectedClipId)
     if (!selectedId || selectedId === project.cameraId) return
     get().edit((p) => ({ ...p, objects: p.objects.filter((o) => o.id !== selectedId) }))
     set({ selectedId: null, selectedKey: null })
@@ -237,7 +304,7 @@ export const useStore = create<State>()((set, get) => ({
 
   newFile: () => {
     if (get().dirty && !confirm('Discard unsaved changes?')) return
-    set({ project: newProject(), filePath: null, dirty: false, selectedId: null, selectedKey: null, time: 0, past: [], future: [] })
+    set({ project: newProject(), filePath: null, dirty: false, selectedId: null, selectedKey: null, selectedClipId: null, time: 0, past: [], future: [] })
   },
   open: async () => {
     if (get().dirty && !confirm('Discard unsaved changes?')) return
@@ -247,7 +314,8 @@ export const useStore = create<State>()((set, get) => ({
   openJson: (json, path) => {
     try {
       const p = parseProject(json)
-      set({ project: p, filePath: path, dirty: false, selectedId: null, selectedKey: null, time: 0, past: [], future: [] })
+      set({ project: p, filePath: path, dirty: false, selectedId: null, selectedKey: null, selectedClipId: null, time: 0, past: [], future: [] })
+      for (const snd of Object.values(p.sounds)) audio.load(snd).catch(() => {})
     } catch (e) {
       alert(`Could not open project: ${(e as Error).message}`)
     }

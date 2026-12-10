@@ -1,8 +1,21 @@
 import { uid } from './ids'
-import { DEFAULT_VALUES, type ImageAsset, type ObjectKind, type Project, type SceneObject } from './types'
+import { DEFAULT_VALUES, type AudioClip, type ImageAsset, type ObjectKind, type Project, type SceneObject, type SoundAsset, type TextStyle } from './types'
+
+export const DEFAULT_TEXT: TextStyle = {
+  content: 'Your text', font: 'Segoe UI', weight: 700, italic: false, color: '#ffffff', align: 'center',
+  lineHeight: 1.15, letterSpacing: 0, outlineColor: '#000000', outlineWidth: 0, background: '#000000', backgroundOpacity: 0
+}
+
+export function textObject(content = 'Your text'): SceneObject {
+  return newObject('text', { name: content.split('\n')[0].slice(0, 24) || 'Text', text: { ...DEFAULT_TEXT, content } })
+}
+
+export function newClip(sound: SoundAsset, start = 0): AudioClip {
+  return { id: uid('a'), soundId: sound.id, start, offset: 0, length: sound.duration, volume: 1, fadeIn: 0, fadeOut: 0, muted: false }
+}
 
 export function newObject(kind: ObjectKind, extra: Partial<SceneObject> = {}): SceneObject {
-  const names: Record<ObjectKind, string> = { image: 'Image', box: 'Box', sphere: 'Sphere', plane: 'Plane', camera: 'Camera' }
+  const names: Record<ObjectKind, string> = { image: 'Image', box: 'Box', sphere: 'Sphere', plane: 'Plane', camera: 'Camera', text: 'Text' }
   return {
     id: uid('o'), name: names[kind], kind, color: '#7c5cff', visible: true,
     base: { ...DEFAULT_VALUES }, tracks: {}, graph: { nodes: [], edges: [] }, ...extra
@@ -25,7 +38,7 @@ export function newProject(): Project {
   cam.base.py = 0.5
   return {
     version: 1, name: 'Untitled', duration: 6, fps: 30, aspect: '16:9', background: '#0d0f1a',
-    images: {}, objects: [cam], cameraId: cam.id
+    images: {}, fonts: {}, sounds: {}, clips: [], objects: [cam], cameraId: cam.id
   }
 }
 
@@ -45,5 +58,9 @@ export function parseProject(json: string): Project {
     p.cameraId = cam.id
   }
   p.images ??= {}
+  p.fonts ??= {}
+  p.sounds ??= {}
+  p.clips ??= []
+  for (const o of p.objects) if (o.kind === 'text') o.text = { ...DEFAULT_TEXT, ...o.text }
   return p
 }

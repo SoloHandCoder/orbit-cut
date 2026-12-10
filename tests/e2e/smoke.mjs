@@ -1,5 +1,5 @@
 // End-to-end smoke test: launches the built app, builds a small scene, exports an MP4.
-// Usage: npm run build && xvfb-run -a node tests/e2e/smoke.mjs <image1> <image2> <outDir>
+// Usage: npm run build && xvfb-run -a node tests/e2e/smoke.mjs <image1> <image2> <outDir> [audio.mp3]
 // Without a GPU (CI/containers) set SOFTWARE_GL=1.
 import { createRequire } from 'module'
 import { execSync } from 'child_process'
@@ -10,7 +10,7 @@ const electron = pw._electron
 import { readFileSync } from 'fs'
 import { join, resolve } from 'path'
 
-const [img1, img2, outDir] = process.argv.slice(2)
+const [img1, img2, outDir, audioFile] = process.argv.slice(2)
 const shot = (page, name) => page.screenshot({ path: join(outDir, `${name}.png`) })
 const toDataUrl = (p) => `data:image/png;base64,${readFileSync(p).toString('base64')}`
 
@@ -59,6 +59,48 @@ await page.click('.tabs >> text=Properties')
 await page.waitForTimeout(200)
 await shot(page, '02-scene')
 
+// Text with a typing effect
+await page.click('.toolbar >> text=Text')
+await page.fill('.text-input', 'Orbit Cut\nmade in 3D')
+await page.evaluate(() => {
+  const s = window.__orbit.getState()
+  const id = s.selectedId
+  s.updateText(id, { outlineWidth: 6, outlineColor: '#1a1240' })
+  s.setProp(id, 'py', 1.9)
+  s.set({ time: 0.2 })
+  window.__orbit.getState().applyTransition('typeOn', 1.5)
+  window.__orbit.getState().set({ time: 1.0 })
+})
+await page.waitForTimeout(400)
+await shot(page, '02c-text-typing')
+const textState = await page.evaluate(() => {
+  const s = window.__orbit.getState()
+  const o = s.project.objects.find((x) => x.kind === 'text')
+  return { name: o.name, reveal: o.tracks.reveal?.length }
+})
+console.log('text object:', JSON.stringify(textState))
+
+// Audio
+if (audioFile) {
+  await page.evaluate(async (dataUrl) => {
+    await window.__orbit.getState().addSounds([{ name: 'beat', dataUrl }])
+  }, `data:audio/mpeg;base64,${readFileSync(audioFile).toString('base64')}`)
+  await page.waitForTimeout(800)
+  await page.evaluate(() => {
+    const s = window.__orbit.getState()
+    s.updateClip(s.project.clips[0].id, { fadeIn: 0.5, fadeOut: 1, volume: 0.8 })
+  })
+  await page.waitForTimeout(300)
+  await shot(page, '02d-audio')
+  // play for a moment: time must advance from the audio clock
+  await page.evaluate(() => window.__orbit.getState().set({ time: 0, playing: true }))
+  await page.waitForTimeout(1200)
+  const played = await page.evaluate(() => { const s = window.__orbit.getState(); s.set({ playing: false }); return s.time })
+  console.log('time after 1.2s of playback:', played.toFixed(2))
+  if (!(played > 0.6 && played < 2)) throw new Error('playback clock did not advance')
+  await page.evaluate(() => window.__orbit.getState().set({ selectedClipId: null, time: 1.5 }))
+}
+
 // Open a speed curve: click the first segment
 await page.locator('.segment').first().click()
 await page.waitForTimeout(200)
@@ -71,7 +113,8 @@ await page.click('.toolbar >> text=Camera')
 await page.waitForTimeout(400)
 await shot(page, '04-camera-view')
 
-// Scripting window
+// Scripting window (for the first image, which has a Spin block)
+await page.evaluate(() => { const s = window.__orbit.getState(); s.set({ selectedId: s.project.objects[1].id }) })
 const [sw] = await Promise.all([app.waitForEvent('window'), page.click('.toolbar >> text=Scripting')])
 sw.on('pageerror', (e) => errors.push('scripting: ' + String(e)))
 await sw.setViewportSize({ width: 1200, height: 760 }).catch(() => {})
@@ -118,6 +161,9 @@ const t0 = Date.now()
 await page.click('.modal >> text=Export…')
 await page.waitForSelector('text=Exported in', { timeout: 180000 })
 console.log(`export took ${((Date.now() - t0) / 1000).toFixed(1)}s`)
+const info = (() => { try { execSync(`"${req(resolve('node_modules/ffmpeg-static'))}" -hide_banner -i "${outFile}"`, { stdio: 'pipe' }) } catch (e) { return String(e.stderr) } return '' })()
+console.log('export streams:', info.split('\n').filter((l) => /Stream|Duration/.test(l)).map((l) => l.trim()).join(' | '))
+if (audioFile && !/Audio: aac/.test(info)) throw new Error('export has no audio track')
 await shot(page, '07-export-done')
 console.log('errors:', JSON.stringify(errors, null, 1))
 await app.close()

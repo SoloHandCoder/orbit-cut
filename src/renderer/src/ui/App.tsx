@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '../store'
 import { startMainSync } from '../scripting/mainSync'
+import { startPlaybackSync } from '../audio/playback'
 import { Toolbar } from './Toolbar'
 import { Outliner } from './Outliner'
 import { Inspector } from './Inspector'
@@ -11,6 +12,15 @@ import { Viewport } from '../viewport/Viewport'
 import { ViewportBoundary } from '../viewport/ViewportBoundary'
 
 const IMG_EXT = /\.(png|jpe?g|webp|gif|bmp|svg)$/i
+const AUDIO_EXT = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i
+const FONT_EXT = /\.(ttf|otf|woff2?)$/i
+
+const readAsDataUrl = (f: File): Promise<{ name: string; dataUrl: string }> =>
+  new Promise((resolve) => {
+    const r = new FileReader()
+    r.onload = () => resolve({ name: f.name.replace(/\.[^.]+$/, ''), dataUrl: String(r.result) })
+    r.readAsDataURL(f)
+  })
 
 export function App(): JSX.Element {
   const toast = useStore((s) => s.toast)
@@ -24,6 +34,7 @@ export function App(): JSX.Element {
   }, [name, dirty])
 
   useEffect(() => startMainSync(), [])
+  useEffect(() => startPlaybackSync(), [])
 
   useEffect(() => {
     window.api.initialFile().then((f) => f && useStore.getState().openJson(f.json, f.path))
@@ -51,13 +62,15 @@ export function App(): JSX.Element {
       else if (k === 'end') s.setTime(s.project.duration)
       else if (k === 'arrowleft') s.setTime(s.time - 1 / s.project.fps)
       else if (k === 'arrowright') s.setTime(s.time + 1 / s.project.fps)
+      else if (k === 't') s.addText()
       else if (k === 'w') s.set({ gizmo: 'translate' })
       else if (k === 'e') s.set({ gizmo: 'rotate' })
       else if (k === 'r') s.set({ gizmo: 'scale' })
       else if (k === 'c') s.set({ view: s.view === 'free' ? 'camera' : 'free' })
-      else if (k === 'escape') s.set({ selectedId: null, selectedKey: null })
+      else if (k === 'escape') s.set({ selectedId: null, selectedKey: null, selectedClipId: null })
       else if (k === 'delete' || k === 'backspace') {
-        if (s.selectedKey) s.deleteKey(s.selectedKey)
+        if (s.selectedClipId) s.removeClip(s.selectedClipId)
+        else if (s.selectedKey) s.deleteKey(s.selectedKey)
         else s.removeSelected()
       }
     }
@@ -71,16 +84,17 @@ export function App(): JSX.Element {
     const files = [...e.dataTransfer.files]
     const orbit = files.find((f) => f.name.toLowerCase().endsWith('.orbit'))
     if (orbit) return useStore.getState().openJson(await orbit.text(), null)
-    const imgs = await Promise.all(
-      files.filter((f) => IMG_EXT.test(f.name)).map(
-        (f) => new Promise<{ name: string; dataUrl: string }>((resolve) => {
-          const r = new FileReader()
-          r.onload = () => resolve({ name: f.name.replace(/\.[^.]+$/, ''), dataUrl: String(r.result) })
-          r.readAsDataURL(f)
-        })
-      )
-    )
-    useStore.getState().addImages(imgs)
+    const s = useStore.getState()
+    const imgs = await Promise.all(files.filter((f) => IMG_EXT.test(f.name)).map(readAsDataUrl))
+    if (imgs.length) await s.addImages(imgs)
+    const sounds = await Promise.all(files.filter((f) => AUDIO_EXT.test(f.name)).map(readAsDataUrl))
+    if (sounds.length) await s.addSounds(sounds)
+    for (const f of files.filter((x) => FONT_EXT.test(x.name))) {
+      const id = s.addFont(await readAsDataUrl(f))
+      const sel = useStore.getState().project.objects.find((o) => o.id === useStore.getState().selectedId)
+      if (sel?.kind === 'text') s.updateText(sel.id, { font: id })
+      s.flash('Font added')
+    }
   }
 
   return (
@@ -104,7 +118,7 @@ export function App(): JSX.Element {
       </div>
       {exportOpen && <ExportDialog onClose={() => setExportOpen(false)} />}
       {toast && <div className="toast">{toast}</div>}
-      {dragOver && <div className="drop-hint">Drop to add as panels</div>}
+      {dragOver && <div className="drop-hint">Drop images, audio or fonts</div>}
     </div>
   )
 }

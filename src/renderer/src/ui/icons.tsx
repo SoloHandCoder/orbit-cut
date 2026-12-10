@@ -28,7 +28,14 @@ const P: Record<string, string> = {
   file: 'M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3',
   folder: 'M1.5 4V13h13V5.5H7.5L6 4z',
   save: 'M2.5 2.5h9l2 2v9h-11zM5 2.5v4h6v-4M5 13.5v-4h6v4',
+  text: 'M3 3.5h10M8 3.5v9.5M6 13h4',
+  music: 'M6 12V3.5l7.5-1.5V10.5M6 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM13.5 10.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0z',
+  volume: 'M2 6h2.5L8 3v10L4.5 10H2zM10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6.5 6.5 0 0 1 0 9',
+  mute: 'M2 6h2.5L8 3v10L4.5 10H2zM10.5 6l4 4M14.5 6l-4 4',
+  font: 'M2.5 13.5L6.5 2.5h1l4 11M4 9.5h6M12 8.5c.5-.7 1.2-1 2-1 1 0 1.5.6 1.5 1.5v4.5M15.5 11c-1.8 0-3.3.3-3.3 1.4 0 .7.5 1.1 1.2 1.1 1.1 0 2.1-.8 2.1-2',
   // transitions
+  typeOn: 'M2 4.5h7M5.5 4.5v8M11.5 3v10M10 3h3M10 13h3',
+  typeOff: 'M2 4.5h7M5.5 4.5v8M11 8h4',
   inLeft: 'M1.5 8h9M7 4.5L10.5 8 7 11.5M13.5 3v10',
   inRight: 'M14.5 8h-9M9 4.5L5.5 8 9 11.5M2.5 3v10',
   drop: 'M8 1.5v9M4.5 7L8 10.5 11.5 7M3 14h10',
@@ -58,6 +65,8 @@ const P: Record<string, string> = {
 }
 
 export type IconName = keyof typeof P
+
+export const KIND_ICON = { image: 'image', box: 'box', sphere: 'sphere', plane: 'plane', camera: 'camera', text: 'text' } as const
 
 export function Icon({ name, size = 16, ...rest }: { name: IconName | string; size?: number } & SVGProps<SVGSVGElement>): JSX.Element {
   return (

@@ -7,7 +7,15 @@ export function ffmpegPath(): string {
   return p.replace('app.asar', 'app.asar.unpacked')
 }
 
-export interface EncodeOptions { path: string; width: number; height: number; fps: number; quality?: 'high' | 'standard' }
+export interface EncodeOptions {
+  path: string
+  width: number
+  height: number
+  fps: number
+  quality?: 'high' | 'standard'
+  /** Audio files (become inputs 1..n) and a filter graph producing [aout]. */
+  audio?: { files: string[]; filter: string }
+}
 
 /** Streams raw RGBA frames (bottom-up rows, as read from WebGL) into an H.264 MP4. */
 export class Encoder {
@@ -21,11 +29,16 @@ export class Encoder {
     if (width % 2 || height % 2) throw new Error('Width and height must be even for H.264')
     this.frameBytes = width * height * 4
     const crf = opts.quality === 'standard' ? '23' : '17'
-    this.proc = spawn(bin, [
-      '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-r', String(fps), '-i', '-',
-      '-vf', 'vflip', '-c:v', 'libx264', '-preset', 'medium', '-crf', crf, '-pix_fmt', 'yuv420p',
-      '-movflags', '+faststart', opts.path
-    ])
+    const args = ['-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-r', String(fps), '-i', '-']
+    const audio = opts.audio && opts.audio.files.length > 0 ? opts.audio : null
+    if (audio) {
+      for (const f of audio.files) args.push('-i', f)
+      args.push('-filter_complex', `[0:v]vflip[vout];${audio.filter}`, '-map', '[vout]', '-map', '[aout]', '-c:a', 'aac', '-b:a', '192k', '-shortest')
+    } else {
+      args.push('-vf', 'vflip')
+    }
+    args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', crf, '-pix_fmt', 'yuv420p', '-movflags', '+faststart', opts.path)
+    this.proc = spawn(bin, args)
     this.proc.stderr.on('data', (d) => {
       this.stderr = (this.stderr + d.toString()).slice(-4000)
     })

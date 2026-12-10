@@ -15,6 +15,7 @@ export function evaluateObject(obj: SceneObject, t: number): Resolved {
     } else r[k as AnimProp] += v
   }
   r.opacity = Math.min(1, Math.max(0, r.opacity))
+  r.reveal = Math.min(1, Math.max(0, r.reveal))
   r.fov = Math.min(170, Math.max(1, r.fov))
   return r
 }

@@ -1,5 +1,5 @@
 export const ANIM_PROPS = [
-  'px', 'py', 'pz', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz', 'opacity', 'fov', 'tx', 'ty', 'tz'
+  'px', 'py', 'pz', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz', 'opacity', 'fov', 'tx', 'ty', 'tz', 'reveal'
 ] as const
 export type AnimProp = (typeof ANIM_PROPS)[number]
 
@@ -8,12 +8,13 @@ export const PROP_LABELS: Record<AnimProp, string> = {
   rx: 'Rotation X', ry: 'Rotation Y', rz: 'Rotation Z',
   sx: 'Scale X', sy: 'Scale Y', sz: 'Scale Z',
   opacity: 'Opacity', fov: 'Field of view',
-  tx: 'Look at X', ty: 'Look at Y', tz: 'Look at Z'
+  tx: 'Look at X', ty: 'Look at Y', tz: 'Look at Z',
+  reveal: 'Text reveal'
 }
 
 export const DEFAULT_VALUES: Record<AnimProp, number> = {
   px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1,
-  opacity: 1, fov: 50, tx: 0, ty: 0, tz: 0
+  opacity: 1, fov: 50, tx: 0, ty: 0, tz: 0, reveal: 1
 }
 
 /** Cubic-bezier speed curve, same convention as CSS cubic-bezier(x1,y1,x2,y2). */
@@ -24,7 +25,24 @@ export interface Keyframe { id: string; t: number; v: number; ease: Ease }
 
 export type Tracks = Partial<Record<AnimProp, Keyframe[]>>
 
-export type ObjectKind = 'image' | 'box' | 'sphere' | 'plane' | 'camera'
+export type ObjectKind = 'image' | 'box' | 'sphere' | 'plane' | 'camera' | 'text'
+
+export interface TextStyle {
+  content: string
+  /** A system font family name, or the id of an imported font (see Project.fonts). */
+  font: string
+  weight: number
+  italic: boolean
+  color: string
+  align: 'left' | 'center' | 'right'
+  /** Line height as a multiple of the font size. */
+  lineHeight: number
+  letterSpacing: number
+  outlineColor: string
+  outlineWidth: number
+  background: string
+  backgroundOpacity: number
+}
 
 export interface GNode {
   id: string
@@ -52,6 +70,7 @@ export interface SceneObject {
   name: string
   kind: ObjectKind
   imageId?: string
+  text?: TextStyle
   color: string
   visible: boolean
   base: Record<AnimProp, number>
@@ -60,6 +79,25 @@ export interface SceneObject {
 }
 
 export interface ImageAsset { id: string; name: string; dataUrl: string; width: number; height: number }
+export interface FontAsset { id: string; name: string; dataUrl: string }
+export interface SoundAsset { id: string; name: string; dataUrl: string; duration: number }
+
+/** A piece of a sound placed on the timeline. All times in seconds. */
+export interface AudioClip {
+  id: string
+  soundId: string
+  /** Where the clip begins on the timeline. */
+  start: number
+  /** How far into the sound file the clip begins (trim from the front). */
+  offset: number
+  /** How long the clip plays. */
+  length: number
+  /** 1 = original loudness. */
+  volume: number
+  fadeIn: number
+  fadeOut: number
+  muted: boolean
+}
 
 export type Aspect = '16:9' | '9:16' | '1:1'
 
@@ -71,6 +109,9 @@ export interface Project {
   aspect: Aspect
   background: string
   images: Record<string, ImageAsset>
+  fonts: Record<string, FontAsset>
+  sounds: Record<string, SoundAsset>
+  clips: AudioClip[]
   objects: SceneObject[]
   cameraId: string
 }

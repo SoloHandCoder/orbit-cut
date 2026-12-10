@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useStore } from '../store'
 import { evaluateObject } from '../core/evaluate'
@@ -6,6 +6,8 @@ import type { SceneObject } from '../core/types'
 import { applyToCamera, applyToMesh } from './applyTransform'
 import { appliers } from './registry'
 import { getTexture } from './textures'
+import { drawText, ensureFont, fontFamily, layoutText, worldSize, type TextLayout } from './textCanvas'
+import { revealCount } from '../core/text'
 
 export const HELPER_LAYER = 1
 
@@ -59,6 +61,84 @@ function ObjectMesh({ obj }: { obj: SceneObject }): JSX.Element {
       {obj.kind === 'plane' && <planeGeometry args={[1, 1]} />}
       <meshStandardMaterial ref={matRef as never} color={obj.color} roughness={0.45} metalness={0.1} side={obj.kind === 'plane' ? THREE.DoubleSide : THREE.FrontSide} />
     </mesh>
+  )
+}
+
+function TextMesh({ obj }: { obj: SceneObject }): JSX.Element {
+  const group = useRef<THREE.Group>(null)
+  const mesh = useRef<THREE.Mesh>(null)
+  const mat = useRef<THREE.MeshBasicMaterial>(null)
+  const fonts = useStore((s) => s.project.fonts)
+  const select = useStore((s) => s.set)
+  const style = obj.text!
+  const canvas = useMemo(() => document.createElement('canvas'), [])
+  const state = useRef<{ tex: THREE.CanvasTexture | null; layout: TextLayout | null; shown: number; family: string }>({ tex: null, layout: null, shown: -1, family: '' })
+
+  // (Re)layout when the style or fonts change. A new texture is made because its size may change.
+  const redraw = useCallback(() => {
+    const st = state.current
+    const family = fontFamily(style, fonts)
+    const layout = layoutText(canvas.getContext('2d')!, style, family)
+    const r = evaluateObject(obj, useStore.getState().time).reveal
+    drawText(canvas, style, family, r, layout)
+    st.tex?.dispose()
+    const tex = new THREE.CanvasTexture(canvas)
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.anisotropy = 8
+    st.tex = tex
+    st.layout = layout
+    st.family = family
+    st.shown = revealCount(style.content, r)
+    if (mat.current) {
+      mat.current.map = tex
+      mat.current.needsUpdate = true
+    }
+    const { w, h } = worldSize(layout)
+    mesh.current?.scale.set(w, h, 1)
+  }, [canvas, fonts, obj, style])
+
+  useEffect(() => {
+    redraw()
+    let alive = true
+    ensureFont(style, fonts).then(() => alive && redraw())
+    return () => {
+      alive = false
+    }
+  }, [redraw, style, fonts])
+
+  useEffect(() => () => state.current.tex?.dispose(), [])
+
+  useEffect(() => {
+    const g = group.current
+    if (!g) return
+    meshRefs.set(obj.id, g)
+    appliers.set(obj.id, (t) => {
+      const r = evaluateObject(obj, t)
+      applyToMesh(g, r)
+      const m = mat.current
+      if (m) m.opacity = r.opacity
+      const st = state.current
+      const n = revealCount(style.content, r.reveal)
+      if (st.layout && n !== st.shown && st.tex) {
+        drawText(canvas, style, st.family, r.reveal, st.layout)
+        st.tex.needsUpdate = true
+        st.shown = n
+      }
+    })
+    appliers.get(obj.id)!(useStore.getState().time)
+    return () => {
+      appliers.delete(obj.id)
+      meshRefs.delete(obj.id)
+    }
+  }, [obj, style, canvas])
+
+  return (
+    <group ref={group} onClick={(e) => { e.stopPropagation(); if (e.delta < 4) select({ selectedId: obj.id }) }}>
+      <mesh ref={mesh}>
+        <planeGeometry args={[1, 1]} />
+        <meshBasicMaterial ref={mat} transparent side={THREE.DoubleSide} toneMapped={false} depthWrite={false} />
+      </mesh>
+    </group>
   )
 }
 
@@ -124,7 +204,7 @@ export function SceneObjects({ showHelpers }: { showHelpers: boolean }): JSX.Ele
   return (
     <>
       {objects.map((o) =>
-        o.id === cameraId ? <CameraRig key={o.id} obj={o} showHelper={showHelpers} /> : <ObjectMesh key={o.id} obj={o} />
+        o.id === cameraId ? <CameraRig key={o.id} obj={o} showHelper={showHelpers} /> : o.kind === 'text' ? <TextMesh key={o.id} obj={o} /> : <ObjectMesh key={o.id} obj={o} />
       )}
     </>
   )

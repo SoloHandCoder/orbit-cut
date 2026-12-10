@@ -1,6 +1,6 @@
 import { sampleTrack, setKey } from './tracks'
 import { EASE_PRESETS } from './presets'
-import type { AnimProp, Ease, SceneObject } from './types'
+import type { AnimProp, Ease, ObjectKind, SceneObject } from './types'
 
 type Delta = { add?: number; mul?: number; set?: number }
 export interface TransitionSpec {
@@ -8,6 +8,8 @@ export interface TransitionSpec {
   dir: 'in' | 'out'
   deltas: Partial<Record<AnimProp, Delta>>
   ease: Ease
+  /** Only offered for these object kinds. */
+  only?: ObjectKind[]
 }
 
 export const TRANSITIONS = {
@@ -20,13 +22,17 @@ export const TRANSITIONS = {
   popIn: { label: 'Pop in', dir: 'in', deltas: { sx: { mul: 0 }, sy: { mul: 0 }, sz: { mul: 0 } }, ease: EASE_PRESETS.Overshoot },
   flipIn: { label: 'Flip in', dir: 'in', deltas: { rx: { add: -90 }, opacity: { set: 0 } }, ease: EASE_PRESETS.Overshoot },
   swingIn: { label: 'Swing in', dir: 'in', deltas: { rz: { add: -35 }, px: { add: -3 }, opacity: { set: 0 } }, ease: EASE_PRESETS.Overshoot },
+  typeOn: { label: 'Type on', dir: 'in', deltas: { reveal: { set: 0 } }, ease: EASE_PRESETS.Linear, only: ['text'] },
   fadeIn: { label: 'Fade in', dir: 'in', deltas: { opacity: { set: 0 } }, ease: EASE_PRESETS.Linear },
+  typeOff: { label: 'Type off', dir: 'out', deltas: { reveal: { set: 0 } }, ease: EASE_PRESETS.Linear, only: ['text'] },
   fadeOut: { label: 'Fade out', dir: 'out', deltas: { opacity: { set: 0 } }, ease: EASE_PRESETS.Linear },
   flyOutRight: { label: 'Fly out →', dir: 'out', deltas: { px: { add: 8 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease in'] },
   flyOutUp: { label: 'Fly out ↑', dir: 'out', deltas: { py: { add: 6 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Wind up'] },
   spinOut: { label: 'Spin out', dir: 'out', deltas: { ry: { add: 360 }, sx: { mul: 0 }, sy: { mul: 0 }, sz: { mul: 0 } }, ease: EASE_PRESETS['Ease in'] },
   zoomOut: { label: 'Shrink away', dir: 'out', deltas: { sx: { mul: 0 }, sy: { mul: 0 }, sz: { mul: 0 } }, ease: EASE_PRESETS['Wind up'] }
 } satisfies Record<string, TransitionSpec>
+
+export const transitionAllowed = (spec: TransitionSpec, kind: ObjectKind): boolean => !spec.only || spec.only.includes(kind)
 
 export type TransitionKind = keyof typeof TRANSITIONS
 

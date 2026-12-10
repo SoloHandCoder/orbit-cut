@@ -54,3 +54,22 @@ describe('MP4 encoder', () => {
     expect(existsSync(out)).toBe(false)
   })
 })
+
+describe('MP4 encoder with audio', () => {
+  it('mixes a delayed, trimmed clip into an AAC track the same length as the video', async () => {
+    const { buildAudioFilter } = await import('../src/renderer/src/core/audioMix')
+    const dir = mkdtempSync(join(tmpdir(), 'oc-'))
+    const wav = join(dir, 'tone.wav')
+    execFileSync(bin, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=5', wav])
+    const filter = buildAudioFilter([{ clip: { id: 'c', soundId: 's', start: 0.5, offset: 1, length: 3, volume: 0.8, fadeIn: 0.2, fadeOut: 0.2, muted: false }, inputIndex: 1 }], 2)!
+    const out = join(dir, 'with-audio.mp4')
+    const w = 160, h = 90
+    const enc = new Encoder({ path: out, width: w, height: h, fps: 30, audio: { files: [wav], filter } }, bin)
+    for (let f = 0; f < 60; f++) await enc.write(new Uint8Array(w * h * 4).fill(120))
+    await enc.finish()
+    const info = probe(out)
+    expect(info).toMatch(/Audio: aac/)
+    expect(info).toMatch(/h264/)
+    expect(info).toMatch(/Duration: 00:00:02\.0/)
+  }, 30000)
+})

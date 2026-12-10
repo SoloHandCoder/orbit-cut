@@ -1,20 +1,85 @@
-# Orbit Cut
+<p align="center">
+  <img src="docs/media/icon.png" width="96" alt="Orbit Cut icon">
+</p>
 
-A simple 3D animation editor for making clips. Drop in images as panels floating in 3D, fly a camera
-through them, add punchy transitions, shape every move with a speed curve, and export an MP4.
+<h1 align="center">Orbit Cut</h1>
+
+<p align="center">
+  A simple 3D animation editor for making clips.<br>
+  Drop images into 3D, fly a camera through them, add transitions, text and music, and export an MP4.
+</p>
+
+<p align="center">
+  <a href="https://github.com/SoloHandCoder/orbit-cut/releases/latest"><b>Download for Windows</b></a>
+</p>
+
+<p align="center">
+  <img src="docs/media/demo.gif" width="720" alt="A clip made in Orbit Cut: three image panels fly in, the camera drifts past, and a title types on">
+</p>
+<p align="center"><sub>Exported straight from the app.</sub></p>
+
+## The editor
+
+<img src="docs/media/editor.gif" alt="Scrubbing and playing the timeline in the editor">
+
+Scene on the left, 3D view in the middle, properties on the right, timeline and speed curve underneath.
 
 ## What's in it
 
-- **Images as panels**: import PNG/JPG/WebP/GIF/SVG (button, Ctrl+I, or drag onto the window). Each one becomes a textured panel at its real aspect ratio.
-- **Shapes**: box, sphere, plane.
-- **Camera**: move it, aim it at any point or object, roll and zoom (field of view). 🎥 Camera view (C) shows exactly what gets exported.
-- **Keyframes**: with Auto-key on, change any value at a new time and it is keyed. The ◆ next to each value adds or removes a key.
-- **Speed curves**: click the bar between two keyframes to drag a curve (like CapCut's). 11 presets, including overshoot and wind-up.
-- **Transitions**: one click fly in/out, drop, rise, spin, zoom punch, pop, flip, swing, fade, shrink.
-- **Scripting window (visual scripting)**: its own window (Toolbar → Scripting, or Ctrl+K) that you can put on a second monitor. Connect blocks to make motion that keeps going on top of keyframes: spin, float, pulse, wobble, orbit, plus math blocks (time, number, add, multiply, wave) wired to any property. Each block shows its live value at the playhead, and the window stays in sync with the editor.
-- **MP4 export**: 16:9, 9:16 or 1:1 at 720p, 1080p or 4K, and 24, 30 or 60 fps. Every frame is rendered offscreen and encoded with H.264 by a bundled ffmpeg, so the video never stutters.
-- **Projects** save as `.orbit` files with images embedded.
-- **Auto update** from this repo's GitHub Releases.
+### Images as panels
+Import PNG, JPG, WebP, GIF or SVG with the button, Ctrl+I, or by dragging onto the window. Each one
+becomes a textured panel at its real aspect ratio. There are also box, sphere and plane shapes.
+
+### Camera
+Move it, aim it at a point or an object, roll it, and zoom it (field of view). **Camera view** (C) shows
+exactly what gets exported.
+
+<img src="docs/media/camera-view.png" alt="Camera view showing the exact frame that will be exported">
+
+### Keyframes and speed curves
+With Auto-key on, changing any value at a new time sets a keyframe. The diamond next to each value adds
+or removes one. Click the bar between two keyframes to shape the move with a curve, CapCut style.
+There are 11 presets, including overshoot and wind-up.
+
+<img src="docs/media/speed-curve.png" alt="Speed curve editor with presets">
+
+### Text
+Add text with the Text button or T. Pick a system font or drop in your own `.ttf`/`.otf`, then set weight,
+italic, alignment, line height, letter spacing, outline and a background box. Text is a real object in the
+scene, so it moves, spins and fades like everything else. The **Type on** and **Type off** transitions
+(or the Text reveal value) give you a typing effect.
+
+<img src="docs/media/text.png" alt="Text object selected with its font and style controls">
+
+### Audio
+Import MP3, WAV, OGG, M4A or FLAC with the Audio button, or drag files in. Each sound gets a lane with its
+waveform under the timeline. Drag a clip to move it, drag its edges to trim, and set volume, fade in and
+fade out. Audio plays in sync while you preview and is mixed into the exported MP4.
+
+<img src="docs/media/audio.png" alt="Audio lane with a waveform under the timeline">
+
+### Transitions
+One-click fly in/out, drop, rise, spin, zoom punch, pop, flip, swing, fade, shrink, plus type on/off for
+text.
+
+### Scripting window
+Visual scripting in its own window (Scripting button or Ctrl+K), so you can put it on a second monitor.
+Connect blocks to make motion that keeps going on top of your keyframes: spin, float, pulse, wobble and
+orbit, plus math blocks (time, number, add, multiply, wave) wired to any property. Every block shows its
+live value at the playhead.
+
+<img src="docs/media/scripting.png" alt="Scripting window with Float and Wobble blocks wired to outputs">
+
+### MP4 export
+16:9, 9:16 or 1:1 at 720p, 1080p or 4K, and 24, 30 or 60 fps. Every frame is rendered in full and
+encoded with H.264 by a bundled ffmpeg, so the video never stutters, and the audio is mixed in as AAC.
+
+<img src="docs/media/export.png" alt="Export dialog">
+
+### Also
+- Projects save as `.orbit` files with images, fonts and audio embedded.
+- Undo and redo for everything.
+- Updates itself from this repo's GitHub Releases.
 
 ## Shortcuts
 
@@ -24,6 +89,7 @@ through them, add punchy transitions, shape every move with a speed curve, and e
 | ← / → | Step one frame |
 | W / E / R | Move / rotate / scale |
 | C | Toggle camera view |
+| T | Add text |
 | Delete | Delete selected keyframe or object |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
 | Ctrl+S / Ctrl+O / Ctrl+N | Save / open / new |
@@ -46,7 +112,13 @@ End-to-end smoke test (launches the app, builds a scene, exports a video):
 
 ```bash
 npm run build
-node tests/e2e/smoke.mjs image1.png image2.png ./out-e2e
+node tests/e2e/smoke.mjs image1.png image2.png ./out-e2e [sound.mp3]
+```
+
+Regenerate the screenshots and GIFs in `docs/media` (needs a build first):
+
+```bash
+node scripts/readme-media.mjs <folder with sunset.png, glow.png, city.png, beat.mp3> <output folder>
 ```
 
 ## Releasing

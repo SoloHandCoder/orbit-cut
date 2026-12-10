@@ -9,8 +9,12 @@ const api = {
   saveProject: (a: { path?: string | null; json: string; name: string }): Promise<string | null> => ipcRenderer.invoke('project:save', a),
   importImages: (): Promise<{ name: string; dataUrl: string }[]> => ipcRenderer.invoke('images:import'),
   exportChoosePath: (name: string): Promise<string | null> => ipcRenderer.invoke('export:choosePath', name),
-  exportStart: (o: { path: string; width: number; height: number; fps: number; quality: 'high' | 'standard' }): Promise<void> =>
-    ipcRenderer.invoke('export:start', o),
+  exportStart: (o: {
+    path: string; width: number; height: number; fps: number; quality: 'high' | 'standard'
+    audio?: { duration: number; clips: unknown[]; sounds: { id: string; dataUrl: string }[] }
+  }): Promise<void> => ipcRenderer.invoke('export:start', o),
+  importAudio: (): Promise<{ name: string; dataUrl: string }[]> => ipcRenderer.invoke('audio:import'),
+  importFont: (): Promise<{ name: string; dataUrl: string } | null> => ipcRenderer.invoke('font:import'),
   exportFrame: (frame: Uint8Array): Promise<void> => ipcRenderer.invoke('export:frame', frame),
   exportFinish: (): Promise<void> => ipcRenderer.invoke('export:finish'),
   exportCancel: (): Promise<void> => ipcRenderer.invoke('export:cancel'),

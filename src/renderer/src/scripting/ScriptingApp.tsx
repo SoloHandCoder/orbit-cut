@@ -4,9 +4,8 @@ import { useScript, startScriptSync } from './scriptStore'
 import { NodeCanvas, DRAG_TYPE, type NodeCanvasHandle } from './NodeCanvas'
 import { addBehavior, BEHAVIORS, evalGraphDetailed, NODE_GROUPS, NODE_SPECS, type BehaviorKind } from '../core/graph'
 import { uid } from '../core/ids'
-import { Icon } from '../ui/icons'
+import { Icon, KIND_ICON } from '../ui/icons'
 
-const KIND_ICON = { image: 'image', box: 'box', sphere: 'sphere', plane: 'plane', camera: 'camera' } as const
 const fmtTime = (t: number): string => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`
 
 export function ScriptingApp(): JSX.Element {

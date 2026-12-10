@@ -1,7 +1,6 @@
 import { useStore } from '../store'
-import { Icon } from './icons'
+import { Icon, KIND_ICON } from './icons'
 
-const ICON = { image: 'image', box: 'box', sphere: 'sphere', plane: 'plane', camera: 'camera' } as const
 
 export function Outliner(): JSX.Element {
   const objects = useStore((s) => s.project.objects)
@@ -24,7 +23,7 @@ export function Outliner(): JSX.Element {
               {o.kind === 'image' && o.imageId && images[o.imageId] ? (
                 <img className="thumb" src={images[o.imageId].dataUrl} alt="" />
               ) : (
-                <span className="thumb icon"><Icon name={ICON[o.kind]} /></span>
+                <span className="thumb icon"><Icon name={KIND_ICON[o.kind]} /></span>
               )}
               <span className="name">{o.name}</span>
               <span className="flags">

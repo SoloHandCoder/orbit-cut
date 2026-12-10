@@ -5,9 +5,11 @@ import { PROP_LABELS, type AnimProp, type Aspect, type SceneObject } from '../co
 import { NumberField } from './NumberField'
 import { TransitionsPanel } from './TransitionsPanel'
 import { BehaviorsPanel } from './BehaviorsPanel'
-import { Icon } from './icons'
+import { TextControls } from './TextControls'
+import { Icon, KIND_ICON } from './icons'
 
-const GROUPS: { title: string; props: AnimProp[]; step: number; camera?: boolean; object?: boolean }[] = [
+const GROUPS: { title: string; props: AnimProp[]; step: number; camera?: boolean; object?: boolean; text?: boolean }[] = [
+  { title: 'Text reveal', props: ['reveal'], step: 0.02, object: true, text: true },
   { title: 'Position', props: ['px', 'py', 'pz'], step: 0.1 },
   { title: 'Rotation', props: ['rx', 'ry', 'rz'], step: 2, object: true },
   { title: 'Scale', props: ['sx', 'sy', 'sz'], step: 0.05, object: true },
@@ -39,7 +41,8 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
   const lookAtTargets = objects.filter((o) => o.id !== obj.id)
   return (
     <>
-      {GROUPS.filter((g) => (isCam ? !g.object : !g.camera)).map((g) => (
+      {obj.kind === 'text' && <TextControls obj={obj} />}
+      {GROUPS.filter((g) => (isCam ? !g.object : !g.camera && (!g.text || obj.kind === 'text'))).map((g) => (
         <div className="prop-group" key={g.title}>
           <label>{g.title}</label>
           <div className="prop-fields">
@@ -50,8 +53,8 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
                   value={r[p]}
                   step={g.step}
                   digits={p === 'fov' || p[0] === 'r' ? 1 : 2}
-                  min={p === 'opacity' ? 0 : p === 'fov' ? 5 : undefined}
-                  max={p === 'opacity' ? 1 : p === 'fov' ? 150 : undefined}
+                  min={p === 'opacity' || p === 'reveal' ? 0 : p === 'fov' ? 5 : undefined}
+                  max={p === 'opacity' || p === 'reveal' ? 1 : p === 'fov' ? 150 : undefined}
                   onBegin={beginEdit}
                   onChange={(v, final) => setProp(obj.id, p, v, final)}
                 />
@@ -81,7 +84,7 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
           </select>
         </div>
       )}
-      {!isCam && obj.kind !== 'image' && (
+      {!isCam && obj.kind !== 'image' && obj.kind !== 'text' && (
         <div className="prop-group">
           <label>Color</label>
           <input type="color" value={obj.color} onChange={(e) => updateObject(obj.id, (o) => ({ ...o, color: e.target.value }), false)} />
@@ -124,7 +127,6 @@ function ProjectSettings(): JSX.Element {
   )
 }
 
-const KIND_ICON = { image: 'image', box: 'box', sphere: 'sphere', plane: 'plane', camera: 'camera' } as const
 
 function ObjectInspector({ obj }: { obj: SceneObject }): JSX.Element {
   const tab = useStore((s) => s.inspectorTab)

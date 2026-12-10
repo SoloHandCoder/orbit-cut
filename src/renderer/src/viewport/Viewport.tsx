@@ -10,6 +10,7 @@ import { HELPER_LAYER, meshRefs, sceneCamera, SceneObjects } from './SceneObject
 import { applyAll } from './registry'
 import { ASPECT_RATIO } from './applyTransform'
 import { setExportContext } from './exporter'
+import { playbackTick } from '../audio/playback'
 
 const R2D = 180 / Math.PI
 const freeCam = new THREE.PerspectiveCamera(45, 1, 0.05, 2000)
@@ -20,11 +21,8 @@ function Driver(): null {
   useFrame((_, delta) => {
     const s = useStore.getState()
     if (s.exporting) return
-    if (s.playing) {
-      let t = s.time + Math.min(delta, 0.1)
-      if (t >= s.project.duration) t = 0
-      s.setTime(t)
-    }
+    if (s.playing) s.setTime(playbackTick())
+    void delta
     applyAll(useStore.getState().time)
   }, -1)
   return null

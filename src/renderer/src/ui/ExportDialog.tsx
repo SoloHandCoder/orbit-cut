@@ -26,7 +26,11 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
     await new Promise((r) => setTimeout(r, 120))
     const started = performance.now()
     try {
-      await window.api.exportStart({ path, width, height, fps, quality })
+      const used = new Set(project.clips.map((c) => c.soundId))
+      const audio = project.clips.length
+        ? { duration: project.duration, clips: project.clips, sounds: Object.values(project.sounds).filter((x) => used.has(x.id)).map((x) => ({ id: x.id, dataUrl: x.dataUrl })) }
+        : undefined
+      await window.api.exportStart({ path, width, height, fps, quality, audio })
       setPhase({ kind: 'running', done: 0, total: frames, started })
       const ok = await renderFrames({
         width, height, fps, duration: project.duration,
@@ -91,7 +95,10 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
                 <button className={quality === 'standard' ? 'on' : ''} onClick={() => setQuality('standard')}>Smaller file</button>
               </div>
             </div>
-            <p className="muted">{width}×{height} · {project.duration}s · {frames} frames. Every frame is rendered in full, so the video never stutters.</p>
+            <p className="muted">
+              {width}×{height}, {project.duration}s, {frames} frames{project.clips.some((c) => !c.muted) ? ', with audio' : ''}.
+              Every frame is rendered in full, so the video never stutters.
+            </p>
             <div className="row buttons end">
               <button onClick={onClose}>Cancel</button>
               <button className="accent" onClick={run}>Export…</button>

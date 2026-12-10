@@ -6,10 +6,15 @@ export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
   return (
     <header className="toolbar">
       <div className="brand" title="Orbit Cut">
-        <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden>
-          <ellipse cx="16" cy="16" rx="13" ry="5.5" fill="none" stroke="#9d7bff" strokeWidth="2.4" transform="rotate(-28 16 16)" />
-          <rect x="11.5" y="10.5" width="9" height="11" rx="1.6" fill="#9d7bff" transform="rotate(-8 16 16)" />
-          <circle cx="26" cy="9.5" r="2.2" fill="#f5b83d" />
+        <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden>
+          <defs>
+            <linearGradient id="brand-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3b1f78" /><stop offset=".6" stopColor="#b04b9a" /><stop offset="1" stopColor="#ffb070" /></linearGradient>
+          </defs>
+          <path d="M4 18A12 5 -18 0 1 28 13" fill="none" stroke="#9d7bff" strokeWidth="2.2" strokeLinecap="round" opacity=".55" />
+          <path d="M12.3 8.6 L21.6 9.6 L20.9 22 L11.6 21 Z" fill="url(#brand-sky)" stroke="#fff" strokeWidth="1" strokeLinejoin="round" />
+          <circle cx="16.6" cy="17.4" r="2.3" fill="#ffe0a3" />
+          <path d="M28 13A12 5 -18 0 1 4 18" fill="none" stroke="#b9a4ff" strokeWidth="2.2" strokeLinecap="round" />
+          <rect x="6.6" y="18.6" width="4" height="4" rx=".8" transform="rotate(45 8.6 20.6)" fill="#f5b83d" stroke="#1b1c21" strokeWidth="1" />
         </svg>
         <span>Orbit Cut</span>
       </div>
@@ -24,6 +29,8 @@ export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
         <button className="tb-btn" onClick={async () => s.addImages(await window.api.importImages())} title="Import images as panels (Ctrl+I)">
           <Icon name="image" /> Images
         </button>
+        <button className="tb-btn" onClick={s.addText} title="Add text (T)"><Icon name="text" /> Text</button>
+        <button className="tb-btn" onClick={async () => s.addSounds(await window.api.importAudio())} title="Import music or sound"><Icon name="music" /> Audio</button>
         <button className="icon-btn" onClick={() => s.addObject('box')} title="Add box"><Icon name="box" /></button>
         <button className="icon-btn" onClick={() => s.addObject('sphere')} title="Add sphere"><Icon name="sphere" /></button>
         <button className="icon-btn" onClick={() => s.addObject('plane')} title="Add plane"><Icon name="plane" /></button>
