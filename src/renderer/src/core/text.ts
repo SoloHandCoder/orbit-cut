@@ -1,4 +1,4 @@
-import type { RevealBy, TextStyle } from './types'
+import type { RevealBy, TextCase, TextStyle } from './types'
 
 /** Font size used when rasterizing text; world size = pixels / PX_PER_UNIT. */
 export const TEXT_PX = 160
@@ -34,3 +34,38 @@ export const SYSTEM_FONTS = [
   'Segoe UI', 'Bahnschrift', 'Arial', 'Arial Black', 'Impact', 'Verdana', 'Trebuchet MS', 'Tahoma',
   'Georgia', 'Times New Roman', 'Palatino Linotype', 'Consolas', 'Courier New', 'Comic Sans MS', 'Segoe Script'
 ]
+
+/** Change letter case one character at a time, so the text keeps its length (reveal counts stay right). */
+export function applyCase(text: string, c: TextCase | undefined): string {
+  if (!c || c === 'none') return text
+  const chars = Array.from(text)
+  const one = (ch: string, up: boolean): string => {
+    const x = up ? ch.toUpperCase() : ch.toLowerCase()
+    return Array.from(x).length === 1 ? x : ch
+  }
+  if (c === 'upper') return chars.map((ch) => one(ch, true)).join('')
+  if (c === 'lower') return chars.map((ch) => one(ch, false)).join('')
+  return chars.map((ch, i) => one(ch, i === 0 || /\s/.test(chars[i - 1]))).join('')
+}
+
+/**
+ * Break lines wider than `max` (measured by `width`) at spaces. A space becomes a line break, so the
+ * text keeps its length. A single word wider than `max` stays on its own line.
+ */
+export function wrapText(text: string, max: number, width: (s: string) => number): string {
+  if (!(max > 0)) return text
+  return text.split('\n').map((line) => {
+    const words = line.split(' ')
+    const out: string[] = []
+    let cur = ''
+    for (const w of words) {
+      const next = cur === '' ? w : `${cur} ${w}`
+      if (cur !== '' && width(next) > max) {
+        out.push(cur)
+        cur = w
+      } else cur = next
+    }
+    out.push(cur)
+    return out.join('\n')
+  }).join('\n')
+}

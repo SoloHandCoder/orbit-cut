@@ -14,12 +14,15 @@ import { freeScriptName, newScript, retargetScripts, scriptsOnlyFor } from './co
 import { fromTemplate, type TemplateId } from './core/templates'
 import { contentEnd, growDuration, MAX_DURATION } from './core/timeline'
 import { findBeats } from './core/beats'
+import { useSettings } from './appSettings'
+import { areaOf, defaultAreaFor, movePanel, tabsOf } from './ui/dock/layout'
+import type { DockArea, PanelId } from '../../shared/settings'
 
 /** Where each kind of file lives in a project. */
 const ASSET_KEY = { image: 'images', sound: 'sounds', font: 'fonts', model: 'models', video: 'videos' } as const
 import type { AnimProp, Aspect, AssetKind, AudioClip, Ease, Finish, FontAsset, ImageAsset, ModelAsset, VideoAsset, ObjectKind, Project, Script, SceneObject, SoundAsset, TextStyle, Variable } from './core/types'
 
-export type SettingsSection = 'updates' | 'general' | 'editor' | 'export' | 'performance' | 'shortcuts' | 'about'
+export type SettingsSection = 'updates' | 'general' | 'appearance' | 'editor' | 'export' | 'performance' | 'shortcuts' | 'about'
 export type GizmoMode = 'translate' | 'rotate' | 'scale'
 export interface KeySel { objId: string; prop: AnimProp; keyId: string }
 
@@ -46,7 +49,14 @@ interface State {
   gizmo: GizmoMode
   inspectorTab: 'properties' | 'effects' | 'transitions' | 'motion'
   /** What the left column shows: the scene list or Project files. */
-  leftPanel: 'scene' | 'files'
+  /** The tab showing in each panel area (the first one if not set). */
+  activeTabs: Partial<Record<DockArea, PanelId | 'viewport'>>
+  /** Bring a panel to the front of its area, opening it if it was closed. */
+  showPanel: (panel: PanelId) => void
+  /** Put scripting inside this window (in the middle, next to the 3D view) and close its own window. */
+  dockScripting: () => void
+  /** Take scripting out into its own window. */
+  undockScripting: () => void
   scriptingOpen: boolean
   exporting: boolean
   toast: string | null
@@ -187,7 +197,7 @@ export function pickForMenu(id: string): void {
 }
 
 /** One video to export: its shape, size, frame rate, quality and where it goes. */
-export interface ExportJobSpec { id: string; aspect: Aspect; res: '720p' | '1080p' | '4K'; fps: number; quality: 'high' | 'standard'; path: string }
+export interface ExportJobSpec { id: string; aspect: Aspect; res: '720p' | '1080p' | '4K' | number; fps: number; quality: 'high' | 'standard'; path: string }
 
 /** The selected objects: several when picked with Ctrl/Shift, else just the selected one. */
 export function selectionOf(s: { selectedId: string | null; selectedIds: string[] }): string[] {
@@ -250,7 +260,7 @@ export const useStore = create<State>()((set, get) => ({
   view: 'free',
   gizmo: 'translate',
   inspectorTab: 'properties',
-  leftPanel: 'scene',
+  activeTabs: {},
   scriptingOpen: false,
   exporting: false,
   toast: null,
@@ -810,6 +820,31 @@ export const useStore = create<State>()((set, get) => ({
     if (end > 0) get().setDuration(Math.ceil(end * 10 - 1e-6) / 10)
   },
   set: (p) => set(p),
+  showPanel: (panel) => {
+    const st = useSettings.getState()
+    let layout = st.settings.layout
+    let area = areaOf(layout, panel)
+    if (!area) {
+      area = defaultAreaFor(layout, panel)
+      layout = movePanel(layout, panel, area)
+      st.update({ layout })
+    }
+    set((s) => ({ activeTabs: { ...s.activeTabs, [area!]: panel } }))
+  },
+  dockScripting: () => {
+    get().showPanel('scripting')
+    window.api.closeScripting()
+  },
+  undockScripting: () => {
+    const st = useSettings.getState()
+    const layout = st.settings.layout
+    const area = areaOf(layout, 'scripting')
+    if (area) {
+      st.update({ layout: { ...layout, [area]: layout[area].filter((p) => p !== 'scripting') } })
+      if (get().activeTabs[area] === 'scripting') set((s) => ({ activeTabs: { ...s.activeTabs, [area]: tabsOf(layout, area)[0] } }))
+    }
+    void window.api.openScripting()
+  },
 
   newFile: () => get().newFromTemplate('blank'),
   confirmLeave: async () => {
@@ -877,3 +912,13 @@ useStore.subscribe((s, prev) => {
 
 /** Current resolved value of a property, including behaviors. */
 export const resolvedProp = (o: SceneObject, prop: AnimProp, t: number): number => evaluateObject(o, t)[prop]
+
+/** Whether a panel is the one showing in its area right now. */
+export function panelShowing(s: Pick<State, 'activeTabs'>, panel: PanelId): boolean {
+  const layout = useSettings.getState().settings.layout
+  const area = areaOf(layout, panel)
+  if (!area) return false
+  const tabs = tabsOf(layout, area)
+  const active = s.activeTabs[area]
+  return (active && tabs.includes(active) ? active : tabs[0]) === panel
+}

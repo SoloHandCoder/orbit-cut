@@ -9,6 +9,7 @@ import { simAt, simInput, worldAt } from '../core/sim'
 import { uid } from '../core/ids'
 import type { NodeGraph, Script, VarType } from '../core/types'
 import { Icon, KIND_ICON } from '../ui/icons'
+import { useStore } from '../store'
 
 const fmtTime = (t: number): string => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`
 
@@ -32,14 +33,16 @@ function ScriptName({ script, onDone }: { script: Script; onDone: (name: string 
   )
 }
 
-export function ScriptingApp(): JSX.Element {
+export function ScriptingApp({ docked = false }: { docked?: boolean }): JSX.Element {
   const s = useScript()
   const canvas = useRef<NodeCanvasHandle | null>(null)
   const [query, setQuery] = useState('')
   const [renaming, setRenaming] = useState<string | null>(null)
   const [forObj, setForObj] = useState<string>('')
-  useEffect(() => startScriptSync(), [])
+  useEffect(() => startScriptSync(docked ? 'docked' : 'window'), [docked])
   useEffect(() => {
+    // Docked, the editor's own shortcuts already do this.
+    if (docked) return
     const onKey = (e: KeyboardEvent): void => {
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'INPUT' || tag === 'SELECT') return
@@ -50,7 +53,7 @@ export function ScriptingApp(): JSX.Element {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [s])
+  }, [s, docked])
 
   const script = s.scripts.find((x) => x.id === s.selectedScriptId) ?? s.scripts[0]
   const objects = useMemo(() => s.objects.map((o) => ({ id: o.id, name: o.name })), [s.objects])
@@ -65,8 +68,8 @@ export function ScriptingApp(): JSX.Element {
     return out
   }, [script, s.time, state, s.fps, s.variables])
   useEffect(() => {
-    document.title = script ? `Scripting — ${script.name}` : 'Scripting — Orbit Cut'
-  }, [script])
+    if (!docked) document.title = script ? `Scripting — ${script.name}` : 'Scripting — Orbit Cut'
+  }, [script, docked])
 
   const newVariable = (type: VarType): string => {
     const v = newVariableFor(type, s.variables, target?.color)
@@ -89,7 +92,7 @@ export function ScriptingApp(): JSX.Element {
   const groups = NODE_GROUPS.map((g) => ({ ...g, types: g.types.filter((t) => !NODE_SPECS[t].hidden && match(NODE_SPECS[t].label, NODE_SPECS[t].help)) })).filter((g) => g.types.length > 0)
 
   return (
-    <div className="sw">
+    <div className={`sw ${docked ? 'docked' : ''}`}>
       <header className="sw-bar">
         <div className="sw-title">
           <strong>Scripting</strong>
@@ -109,6 +112,12 @@ export function ScriptingApp(): JSX.Element {
           <button className="icon-btn play" title="Play or pause (Space)" onClick={() => s.send({ type: 'togglePlay' })}><Icon name={s.playing ? 'pause' : 'play'} /></button>
           <input className="sw-scrub" type="range" aria-label="Time" min={0} max={s.duration} step={0.01} value={s.time} onChange={(e) => s.send({ type: 'seek', time: +e.target.value })} />
           <span className="timecode">{fmtTime(s.time)}</span>
+          <span className="sep" />
+          {docked ? (
+            <button className="icon-btn" title="Open scripting in its own window" aria-label="Open in its own window" onClick={() => useStore.getState().undockScripting()}><Icon name="external" /></button>
+          ) : (
+            <button className="icon-btn" title="Put scripting inside the main window, next to the 3D view" aria-label="Dock in the main window" onClick={() => s.send({ type: 'dock' })}><Icon name="dock" /></button>
+          )}
         </div>
       </header>
 

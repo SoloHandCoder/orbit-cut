@@ -26,4 +26,3 @@ export function applyToCamera(cam: THREE.PerspectiveCamera, r: Resolved): void {
 /** Three.js hates exact zero scale (singular matrices); keep it tiny instead. */
 const nz = (v: number): number => (Math.abs(v) < 1e-5 ? 1e-5 : v)
 
-export const ASPECT_RATIO: Record<string, number> = { '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1 }

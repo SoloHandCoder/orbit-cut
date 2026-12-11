@@ -3,10 +3,11 @@ import { selectionOf, useStore } from '../store'
 import { useShallow } from 'zustand/react/shallow'
 import { evaluateObject } from '../core/evaluate'
 import { TIME_EPS } from '../core/tracks'
-import { isShape, PROP_LABELS, type AnimProp, type Aspect, type BackgroundFit, type Finish, type SceneObject } from '../core/types'
+import { isShape, PROP_LABELS, type AnimProp, type BackgroundFit, type Finish, type SceneObject } from '../core/types'
 import { MAX_DURATION } from '../core/timeline'
 
 const FINISHES: [Finish, string][] = [['matte', 'Matte'], ['glossy', 'Glossy'], ['metal', 'Metal'], ['glow', 'Glow'], ['wire', 'Wire']]
+import { AspectPicker } from './ExportPickers'
 import { NumberField } from './NumberField'
 import { TransitionsPanel } from './TransitionsPanel'
 import { BehaviorsPanel } from './BehaviorsPanel'
@@ -254,13 +255,7 @@ function ProjectSettings(): JSX.Element {
       </div>
       <div className="prop-group">
         <label>Video shape</label>
-        <div className="seg">
-          {(['16:9', '9:16', '1:1'] as Aspect[]).map((a) => (
-            <button key={a} className={p.aspect === a ? 'on' : ''} onClick={() => edit((x) => ({ ...x, aspect: a }))}>
-              {a === '16:9' ? 'Wide 16:9' : a === '9:16' ? 'Tall 9:16' : 'Square'}
-            </button>
-          ))}
-        </div>
+        <AspectPicker value={p.aspect} onChange={(a) => edit((x) => ({ ...x, aspect: a }))} />
       </div>
       <BackgroundControls />
       <p className="hint">Select something in the scene to edit and animate it. Switch to Camera view to see exactly what will be exported.</p>
@@ -434,7 +429,7 @@ function TextureControls({ obj }: { obj: SceneObject }): JSX.Element {
         <div className="tex-tiles">
           <span className="muted">Tiles</span>
           <NumberField value={obj.textureTiles ?? 1} step={0.25} digits={2} min={0.1} max={50} onBegin={beginEdit} onChange={(v, f) => updateObject(obj.id, (o) => ({ ...o, textureTiles: v }), f)} />
-          <button className="link-btn" onClick={() => set({ leftPanel: 'files' })}>Project files</button>
+          <button className="link-btn" onClick={() => useStore.getState().showPanel('files')}>Project files</button>
         </div>
       )}
     </div>

@@ -7,7 +7,10 @@ export interface TextPreset {
   style: Partial<TextStyle>
 }
 
-const NONE = { outlineWidth: 0, backgroundOpacity: 0, italic: false, letterSpacing: 0, lineHeight: 1.15 }
+const NONE: Partial<TextStyle> = {
+  outlineWidth: 0, backgroundOpacity: 0, italic: false, letterSpacing: 0, lineHeight: 1.15,
+  textCase: 'none', gradient: null, shadowOpacity: 0, underline: false
+}
 
 /** Ready-made looks for text. Each one replaces the style but keeps what you typed. */
 export const TEXT_PRESETS: TextPreset[] = [
@@ -20,10 +23,15 @@ export const TEXT_PRESETS: TextPreset[] = [
   { id: 'wide', label: 'Wide caps', style: { ...NONE, font: 'Bahnschrift', weight: 300, color: '#ffffff', align: 'center', letterSpacing: 40 } },
   { id: 'type', label: 'Typewriter', style: { ...NONE, font: 'Courier New', weight: 700, color: '#eaeaea', align: 'left' } },
   { id: 'sticker', label: 'Sticker', style: { ...NONE, font: 'Impact', weight: 400, color: '#ffe14d', align: 'center', outlineColor: '#1a1a1a', outlineWidth: 14, letterSpacing: 1 } },
-  { id: 'hand', label: 'Handwritten', style: { ...NONE, font: 'Segoe Script', weight: 700, color: '#ffffff', align: 'center' } }
+  { id: 'hand', label: 'Handwritten', style: { ...NONE, font: 'Segoe Script', weight: 700, color: '#ffffff', align: 'center' } },
+  { id: 'sunset', label: 'Sunset', style: { ...NONE, font: 'Arial Black', weight: 900, color: '#ffd36e', gradient: '#ff4f8b', gradientDir: 'down', align: 'center', letterSpacing: -1, lineHeight: 1 } },
+  { id: 'shadow', label: 'Drop shadow', style: { ...NONE, font: 'Bahnschrift', weight: 700, color: '#ffffff', align: 'center', shadowColor: '#000000', shadowOpacity: 0.75, shadowBlur: 24, shadowX: 8, shadowY: 12 } },
+  { id: 'label', label: 'Label', style: { ...NONE, font: 'Segoe UI', weight: 700, color: '#111111', align: 'center', textCase: 'upper', letterSpacing: 6, background: '#ffffff', backgroundOpacity: 1, boxRadius: 1, boxPadding: 1.2 } }
 ]
 
 /** Whether the text currently looks like a preset (its style fields all match). */
 export function presetMatches(style: TextStyle, preset: TextPreset): boolean {
-  return Object.entries(preset.style).every(([k, v]) => (style as unknown as Record<string, unknown>)[k] === v)
+  // Fields added later are missing from older text; missing means the same as off.
+  const missing = NONE as Record<string, unknown>
+  return Object.entries(preset.style).every(([k, v]) => ((style as unknown as Record<string, unknown>)[k] ?? missing[k]) === v)
 }

@@ -35,12 +35,39 @@ export function parseProgress(text: string): EncodeProgress | null {
   return { frames: num(/frame=\s*(\d+)/), fps: num(/fps=\s*([\d.]+)/), bytes, kbps: num(/bitrate=\s*([\d.]+)/), speed: num(/speed=\s*([\d.]+)x/) }
 }
 
+/** A hardware encoder name, or the CPU. */
+export type Codec = 'libx264' | 'h264_nvenc' | 'h264_qsv' | 'h264_amf'
+export const HW_CODECS: Record<'nvidia' | 'intel' | 'amd', Codec> = { nvidia: 'h264_nvenc', intel: 'h264_qsv', amd: 'h264_amf' }
+
+/** ffmpeg settings for each encoder at each quality. Hardware encoders get settings that look about like the CPU ones. */
+export function codecArgs(codec: Codec, quality: 'high' | 'standard'): string[] {
+  const hi = quality !== 'standard'
+  switch (codec) {
+    case 'h264_nvenc': return ['-c:v', 'h264_nvenc', '-preset', 'p5', '-rc', 'vbr', '-cq', hi ? '19' : '25', '-b:v', '0', '-pix_fmt', 'yuv420p']
+    case 'h264_qsv': return ['-c:v', 'h264_qsv', '-preset', 'medium', '-global_quality', hi ? '20' : '26', '-pix_fmt', 'nv12']
+    case 'h264_amf': return ['-c:v', 'h264_amf', '-quality', 'quality', '-rc', 'cqp', '-qp_i', hi ? '18' : '24', '-qp_p', hi ? '20' : '26', '-pix_fmt', 'yuv420p']
+    default: return ['-c:v', 'libx264', '-preset', 'medium', '-crf', hi ? '17' : '23', '-pix_fmt', 'yuv420p']
+  }
+}
+
+/** Whether ffmpeg can actually use a hardware encoder here: encodes a few tiny frames with it. */
+export function probeCodec(codec: Codec, bin = ffmpegPath()): Promise<boolean> {
+  return new Promise((resolve) => {
+    const p = spawn(bin, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=256x256:r=30', '-frames:v', '3', ...codecArgs(codec, 'high'), '-f', 'null', '-'])
+    const t = setTimeout(() => { p.kill(); resolve(false) }, 8000)
+    p.on('error', () => { clearTimeout(t); resolve(false) })
+    p.on('close', (code) => { clearTimeout(t); resolve(code === 0) })
+  })
+}
+
 export interface EncodeOptions {
   path: string
   width: number
   height: number
   fps: number
   quality?: 'high' | 'standard'
+  /** Which encoder; the CPU (libx264) if left out. */
+  codec?: Codec
   /** Audio files (become inputs 1..n) and a filter graph producing [aout]. */
   audio?: { files: string[]; filter: string }
 }
@@ -62,7 +89,6 @@ export class Encoder {
     const { width, height, fps } = opts
     if (width % 2 || height % 2) throw new Error('Width and height must be even for H.264')
     this.frameBytes = width * height * 4
-    const crf = opts.quality === 'standard' ? '23' : '17'
     const args = ['-y', '-stats_period', '0.5', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-r', String(fps), '-i', '-']
     const audio = opts.audio && opts.audio.files.length > 0 ? opts.audio : null
     if (audio) {
@@ -71,7 +97,7 @@ export class Encoder {
     } else {
       args.push('-vf', 'vflip')
     }
-    args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', crf, '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-flush_packets', '1', opts.path)
+    args.push(...codecArgs(opts.codec ?? 'libx264', opts.quality ?? 'high'), '-movflags', '+faststart', '-flush_packets', '1', opts.path)
     this.proc = spawn(bin, args)
     this.proc.stderr.on('data', (d) => {
       this.stderr = (this.stderr + d.toString()).slice(-4000)

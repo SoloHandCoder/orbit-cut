@@ -62,7 +62,7 @@ export function Outliner(): JSX.Element {
     >
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       <div className="panel-head">
-        <LeftTabs />
+        <h2>In the scene</h2>
         <span className="muted">{objects.length}</span>
       </div>
       <ul onDragLeave={(e) => e.currentTarget === e.target && setDropAt(null)}>
@@ -165,27 +165,5 @@ export function Outliner(): JSX.Element {
         </div>
       )}
     </aside>
-  )
-}
-
-/** Switches the left column between the scene list and Project files. */
-export function LeftTabs(): JSX.Element {
-  const left = useStore((s) => s.leftPanel)
-  const set = useStore((s) => s.set)
-  return (
-    <div className="left-tabs" role="tablist" aria-label="Left panel">
-      <button
-        role="tab"
-        aria-selected={left === 'scene'}
-        className={left === 'scene' ? 'on' : ''}
-        onClick={() => set({ leftPanel: 'scene' })}
-        // Dragging a picture from Project files over this tab opens the scene list, to drop it on a shape.
-        onDragEnter={(e) => e.dataTransfer.types.includes(ASSET_DRAG) && set({ leftPanel: 'scene' })}
-        title="Scene list. Drag a picture from Project files here, then onto a shape, to use it as a texture"
-      >
-        Scene
-      </button>
-      <button role="tab" aria-selected={left === 'files'} className={left === 'files' ? 'on' : ''} onClick={() => set({ leftPanel: 'files' })}>Project files</button>
-    </div>
   )
 }

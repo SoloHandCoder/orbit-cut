@@ -1,13 +1,20 @@
-import { useStore } from '../store'
+import { panelShowing, useStore } from '../store'
 import { useState } from 'react'
+import { useSettings } from '../appSettings'
+import { areaOf } from './dock/layout'
+import { openScripting, toggleFiles } from './dock/panels'
 import { Icon } from './icons'
 import { Menu } from './Menu'
 import { importAndPlace, shapeItems } from './sceneMenus'
 
 export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
   const s = useStore()
-  const [menu, setMenu] = useState<'import' | 'shapes' | null>(null)
+  const [menu, setMenu] = useState<'import' | 'shapes' | 'scripting' | null>(null)
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const setMenuAt = setAt
+  const layout = useSettings((st) => st.settings.layout)
+  const filesShowing = useStore((st) => panelShowing(st, 'files'))
+  const scriptingDocked = areaOf(layout, 'scripting') !== null
   const open = (which: 'import' | 'shapes', e: React.MouseEvent): void => {
     const r = e.currentTarget.getBoundingClientRect()
     setAt({ x: r.left, y: r.bottom + 4 })
@@ -60,7 +67,11 @@ export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
           <Menu
             x={at.x}
             y={at.y}
-            items={menu === 'shapes' ? shapeItems() : [
+            items={menu === 'shapes' ? shapeItems() : menu === 'scripting' ? [
+              scriptingDocked
+                ? { label: 'Open in its own window', icon: 'external', onSelect: () => s.undockScripting() }
+                : { label: 'Put it inside this window', icon: 'dock', onSelect: () => s.dockScripting() }
+            ] : [
               { label: 'Images…', icon: 'image', shortcut: 'Ctrl+I', onSelect: async () => s.addImages(await window.api.importImages()) },
               { label: 'Video…', icon: 'video', onSelect: () => void importAndPlace('video') },
               { label: '3D model…', icon: 'model', onSelect: () => void importAndPlace('model') },
@@ -93,14 +104,23 @@ export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
         {s.dirty && <span className="dirty" title="Unsaved changes" />}
       </div>
       <button
-        className={`tb-btn ${s.leftPanel === 'files' ? 'on' : ''}`}
-        onClick={() => s.set({ leftPanel: s.leftPanel === 'files' ? 'scene' : 'files' })}
+        className={`tb-btn ${filesShowing ? 'on' : ''}`}
+        onClick={toggleFiles}
         title="Project files: every picture, sound and font in this project (Ctrl+L)"
-        aria-pressed={s.leftPanel === 'files'}
+        aria-pressed={filesShowing}
       >
         <Icon name="library" /> Project files
       </button>
-      <button className={`tb-btn ${s.scriptingOpen ? 'on' : ''}`} onClick={() => window.api.openScripting()} title="Open the scripting window (Ctrl+K)">
+      <button
+        className={`tb-btn ${s.scriptingOpen || scriptingDocked ? 'on' : ''}`}
+        onClick={openScripting}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setMenuAt({ x: e.clientX, y: e.clientY })
+          setMenu('scripting')
+        }}
+        title={scriptingDocked ? 'Show scripting (Ctrl+K). Right-click to open it in its own window' : 'Open the scripting window (Ctrl+K). Right-click to put it inside this window instead'}
+      >
         <Icon name="nodes" /> Scripting
       </button>
       <button className="icon-btn" onClick={() => s.set({ settingsOpen: 'general' })} title="Settings (Ctrl+,)" aria-label="Settings"><Icon name="settings" /></button>

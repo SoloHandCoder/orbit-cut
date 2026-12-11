@@ -57,7 +57,7 @@ export function Timeline(): JSX.Element {
   // While playing, keep the playhead in view.
   useEffect(() => {
     const el = scroller.current
-    if (!el || !playing) return
+    if (!el || !playing || !useSettings.getState().settings.timelineFollow) return
     const x = time * pps
     if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - LABEL_W - 40) el.scrollLeft = Math.max(0, x - 40)
   }, [time, playing, pps])

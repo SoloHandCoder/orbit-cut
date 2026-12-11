@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { Settings, SettingsPatch } from '../shared/settings'
 import type { ExportStats, RecoveryMeta, UpdateState } from '../shared/ipc'
 
@@ -51,6 +51,14 @@ const api = {
   onUpdate: (cb: (s: UpdateState) => void): (() => void) => listen('update:status', cb),
 
   getSettings: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),
+  /** Interface size (1 = 100%). */
+  setZoom: (f: number): void => webFrame.setZoomFactor(f),
+  /** Which hardware video encoders work on this computer. */
+  videoEncoders: (): Promise<{ nvidia: boolean; intel: boolean; amd: boolean }> => ipcRenderer.invoke('export:encoders'),
+  /** Whether drawing uses the graphics card in this run (it changes after a restart). */
+  gpuState: (): Promise<{ hardware: boolean; status: Record<string, string> }> => ipcRenderer.invoke('app:gpuState'),
+  relaunch: (): void => ipcRenderer.send('app:relaunch'),
+  chooseFolder: (): Promise<string | null> => ipcRenderer.invoke('dialog:chooseFolder'),
   setSettings: (patch: SettingsPatch): Promise<Settings> => ipcRenderer.invoke('settings:set', patch),
   onSettings: (cb: (s: Settings) => void): (() => void) => listen('settings:changed', cb),
   removeRecent: (path: string): Promise<Settings> => ipcRenderer.invoke('recent:remove', path),

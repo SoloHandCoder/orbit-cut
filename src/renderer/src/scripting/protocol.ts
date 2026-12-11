@@ -43,3 +43,5 @@ export type ToMain =
   | { type: 'redo' }
   | { type: 'togglePlay' }
   | { type: 'seek'; time: number }
+  /** Put scripting inside the main window and close this one. */
+  | { type: 'dock' }

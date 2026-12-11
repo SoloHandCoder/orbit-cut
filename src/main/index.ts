@@ -5,7 +5,7 @@ import { readFileSync } from 'fs'
 import { basename, extname, join } from 'path'
 import { audibleClips, buildAudioFilter, type MixInput } from '../renderer/src/core/audioMix'
 import type { AudioClip } from '../renderer/src/core/types'
-import { Encoder } from './ffmpeg'
+import { Encoder, HW_CODECS, probeCodec, type Codec } from './ffmpeg'
 import { setupUpdater } from './updater'
 import { addRecent, flushSettings, getSettings, setupSettingsIpc, updateSettings } from './settings'
 import { clearRecovery, setupRecoveryIpc } from './recovery'
@@ -228,8 +228,44 @@ ipcMain.handle('images:import', async () => {
   }))
 })
 
+/** Hardware encoders that work here, found once (a test encode for each takes a moment). */
+let encodersFound: Promise<{ nvidia: boolean; intel: boolean; amd: boolean }> | null = null
+function findEncoders(): Promise<{ nvidia: boolean; intel: boolean; amd: boolean }> {
+  encodersFound ??= (async () => {
+    // Apple and Linux builds of ffmpeg-static don't ship these, so skip the test there.
+    if (process.platform !== 'win32' && !process.env.ORBIT_PROBE_HW) return { nvidia: false, intel: false, amd: false }
+    const [nvidia, intel, amd] = await Promise.all([probeCodec('h264_nvenc'), probeCodec('h264_qsv'), probeCodec('h264_amf')])
+    return { nvidia, intel, amd }
+  })()
+  return encodersFound
+}
+ipcMain.handle('export:encoders', () => findEncoders())
+
+/** The encoder to use for the setting: a chosen one if it works, else the first that works for Automatic, else the CPU. */
+async function pickCodec(): Promise<{ codec: Codec; fellBack: boolean }> {
+  const want = getSettings().videoEncoder
+  if (want === 'cpu') return { codec: 'libx264', fellBack: false }
+  const have = await findEncoders()
+  if (want === 'auto') {
+    for (const k of ['nvidia', 'amd', 'intel'] as const) if (have[k]) return { codec: HW_CODECS[k], fellBack: false }
+    return { codec: 'libx264', fellBack: false }
+  }
+  return have[want] ? { codec: HW_CODECS[want], fellBack: false } : { codec: 'libx264', fellBack: true }
+}
+
+ipcMain.handle('app:gpuState', () => ({ hardware: app.isHardwareAccelerationEnabled?.() ?? getSettings().hardwareAcceleration, status: app.getGPUFeatureStatus() as unknown as Record<string, string> }))
+ipcMain.on('app:relaunch', () => {
+  app.relaunch()
+  win?.close()
+})
+ipcMain.handle('dialog:chooseFolder', async () => {
+  const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'] })
+  return r.canceled ? null : r.filePaths[0] ?? null
+})
+
 ipcMain.handle('export:choosePath', async (_e, name: string) => {
-  const r = await dialog.showSaveDialog(win!, { defaultPath: `${name || 'orbit-cut'}.mp4`, filters: [{ name: 'MP4 video', extensions: ['mp4'] }] })
+  const folder = getSettings().exportFolder
+  const r = await dialog.showSaveDialog(win!, { defaultPath: folder ? join(folder, `${name || 'orbit-cut'}.mp4`) : `${name || 'orbit-cut'}.mp4`, filters: [{ name: 'MP4 video', extensions: ['mp4'] }] })
   return r.canceled ? null : r.filePath
 })
 interface ExportAudio { duration: number; clips: AudioClip[]; sounds: { id: string; dataUrl: string }[] }
@@ -257,8 +293,10 @@ ipcMain.handle('export:start', async (_e, o: { path: string; width: number; heig
       if (filter) audio = { files, filter }
     }
   }
-  encoder = new Encoder({ ...o, audio })
+  const { codec, fellBack } = await pickCodec()
+  encoder = new Encoder({ ...o, audio, codec })
   exportPath = o.path
+  exportCodec = { codec, fellBack }
   systemCpu()
 })
 /** Whole-computer CPU use since the last call, 0..1. */
@@ -276,6 +314,7 @@ function systemCpu(): number {
   return all > 0 ? Math.min(1, Math.max(0, busy / all)) : 0
 }
 let exportPath: string | null = null
+let exportCodec: { codec: Codec; fellBack: boolean } | null = null
 ipcMain.handle('export:stats', async () => {
   const metrics = app.getAppMetrics()
   // Chromium reports CPU per process with 100 = one core fully busy.
@@ -291,6 +330,7 @@ ipcMain.handle('export:stats', async () => {
     memUsed: totalmem() - freemem(),
     memTotal: totalmem(),
     encoder: encoder?.progress ?? null,
+    codec: exportCodec,
     fileBytes
   }
 })
@@ -370,6 +410,9 @@ ipcMain.handle('font:import', async () => {
   return { name: basename(p, ext), dataUrl: `data:${FONT_MIME[ext]};base64,${(await readFile(p)).toString('base64')}` }
 })
 ipcMain.handle('shell:showItem', (_e, p: string) => shell.showItemInFolder(p))
+
+// Software drawing, for graphics drivers that misbehave. Has to be set before the app is ready.
+if (!getSettings().hardwareAcceleration) app.disableHardwareAcceleration()
 
 // Preview audio should start the moment you press play.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')

@@ -77,7 +77,7 @@ await waitFor(async () => Object.keys((await P()).images).length === 1, 'pasted 
 let images = Object.values((await P()).images)
 check(images[0].name === 'Orange' && (await P()).objects.length === objCount, 'Ctrl+V a picture copied in a browser: in Project files, named from the page, not in the scene')
 check(await page.isVisible('.file-row >> text=Orange'), 'it shows in the panel')
-await page.click('.left-tabs >> text=Scene')
+await page.click('.dock-tab[data-panel="outliner"]')
 await pastePicture('#22cc44', 'Green')
 await waitFor(async () => Object.keys((await P()).images).length === 2, 'second picture')
 let p = await P()
@@ -108,12 +108,12 @@ await page.waitForTimeout(500)
 await shot(page, '01-texture')
 
 // ---- 4. Drag a picture from Project files over the Scene tab onto a shape
-await page.click('.left-tabs >> text=Project files')
+await page.click('.dock-tab[data-panel="files"]')
 await page.waitForSelector('.file-row >> text=Green')
 const src = await page.locator('.file-row:has-text("Green")').boundingBox()
 await page.mouse.move(src.x + src.width / 2, src.y + src.height / 3)
 await page.mouse.down()
-const tab = await page.locator('.left-tabs >> text=Scene').boundingBox()
+const tab = await page.locator('.dock-tab[data-panel="outliner"]').boundingBox()
 await page.mouse.move(tab.x + tab.width / 2, tab.y + tab.height / 2, { steps: 10 })
 await page.waitForTimeout(300)
 await page.waitForSelector('.outliner li:has-text("Box")')
@@ -229,7 +229,7 @@ check(p0[0] > 200 && p0[1] > 90 && p0[1] < 170 && p0[2] < 60, 'video at 0.5s: th
 check(p1[1] > 150 && p1[0] < 90 && p1[2] < 110, 'video at 1.5s: the script swapped it to the green texture')
 
 // ---- 8. Delete a picture from Project files
-await page.click('.left-tabs >> text=Project files')
+await page.click('.dock-tab[data-panel="files"]')
 await page.click('.file-row:has-text("Orange")', { button: 'right' })
 const del = await page.locator('.menu-item:has-text("Delete")').textContent()
 check(/texture/.test(del), `the delete item says what goes with it ("${del.trim()}")`)

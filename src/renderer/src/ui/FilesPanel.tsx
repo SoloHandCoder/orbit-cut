@@ -5,7 +5,6 @@ import { Icon } from './icons'
 import { Menu, type MenuItem } from './Menu'
 import { ASSET_DRAG, assetUsage, dataUrlBytes, fmtBytes, kindOfFile, readAsDataUrl } from './files'
 import { ensureFont, fontFamily } from '../viewport/textCanvas'
-import { LeftTabs } from './Outliner'
 
 type Filter = 'all' | AssetKind
 const FILTERS: [Filter, string][] = [['all', 'All'], ['image', 'Pictures'], ['video', 'Videos'], ['model', '3D'], ['sound', 'Sounds'], ['font', 'Fonts']]
@@ -219,9 +218,6 @@ export function FilesPanel(): JSX.Element {
       onDrop={onDrop}
     >
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
-      <div className="panel-head">
-        <LeftTabs />
-      </div>
       <div className="files-head">
         <button
           className="tb-btn small"

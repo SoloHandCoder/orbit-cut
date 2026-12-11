@@ -64,8 +64,12 @@ export interface SimState {
   made: Record<string, string>
   /** The newest clone. */
   last: string
-  /** Chains paused by Wait: carry on from block `n` of script `s` at frame `tick`. */
-  pending: { s: string; n: string; tick: number }[]
+  /**
+   * Chains paused by Wait: carry on from block `n` of script `s` at frame `tick`.
+   * With `until`, the block is checked again on every frame from `tick` on (Wait until and the
+   * frame-by-frame repeats); `end` is the last frame of a Repeat for.
+   */
+  pending: { s: string; n: string; tick: number; until?: 'wait' | 'repeat' | 'while' | 'for'; end?: number }[]
 }
 
 const EVENT_ORDER: Partial<Record<GNodeType, number>> = { onStart: 0, atTime: 1, everySeconds: 2, onBeat: 3, whenTrue: 4, everyFrame: 5 }
@@ -224,6 +228,10 @@ function step(p: Prepared, state: SimState, tick: number): void {
     const sc = p.scripts.get(sid)
     for (const t of sc?.next.get(`${id}:${handle}`) ?? []) run(sid, t)
   }
+
+  /** Whether a frame-by-frame repeat has finished on this frame. */
+  const loopDone = (kind: 'repeat' | 'while' | 'for', arg: (k: string) => Val, end: number | undefined): boolean =>
+    kind === 'repeat' ? truthy(arg('cond')) : kind === 'while' ? !truthy(arg('cond')) : tick > (end ?? -1)
 
   let depth = 0
   const run = (sid: string, id: string): void => {
@@ -387,6 +395,20 @@ function step(p: Prepared, state: SimState, tick: number): void {
         state.pending.push({ s: sid, n: id, tick: tick + frames })
         return
       }
+      case 'waitUntil':
+        if (truthy(arg('cond'))) break
+        state.pending.push({ s: sid, n: id, tick: tick + 1, until: 'wait' })
+        return
+      case 'repeatUntil':
+      case 'repeatWhile':
+      case 'repeatFor': {
+        const kind = node.type === 'repeatUntil' ? 'repeat' : node.type === 'repeatWhile' ? 'while' : 'for'
+        const end = kind === 'for' ? tick + Math.max(0, Math.round(num('seconds') * fps)) - 1 : undefined
+        if (loopDone(kind, arg, end)) break
+        follow(sid, id, 'loop')
+        state.pending.push({ s: sid, n: id, tick: tick + 1, until: kind, end })
+        return
+      }
       case 'broadcast': {
         const key = String(d.message ?? '').trim().toLowerCase()
         for (const l of p.listeners.get(key) ?? []) follow(l.s, l.n, 'then')
@@ -401,7 +423,26 @@ function step(p: Prepared, state: SimState, tick: number): void {
     const due = state.pending.filter((x) => x.tick <= tick)
     if (due.length) {
       state.pending = state.pending.filter((x) => x.tick > tick)
-      for (const x of due) follow(x.s, x.n, 'then')
+      for (const x of due) {
+        if (!x.until) {
+          follow(x.s, x.n, 'then')
+          continue
+        }
+        // Checked again this frame: carry on if it's done, otherwise keep waiting (or loop once more).
+        const sc = p.scripts.get(x.s)
+        const node = sc?.byId.get(x.n)
+        if (!sc || !node) continue
+        const E = makeEvaluator(sc.script, time, world, fps)
+        const arg = (k: string): Val => E.arg(node, k)
+        if (x.until === 'wait') {
+          if (truthy(arg('cond'))) follow(x.s, x.n, 'then')
+          else state.pending.push({ ...x, tick: tick + 1 })
+        } else if (loopDone(x.until, arg, x.end)) follow(x.s, x.n, 'then')
+        else {
+          follow(x.s, x.n, 'loop')
+          state.pending.push({ ...x, tick: tick + 1 })
+        }
+      }
     }
   }
 

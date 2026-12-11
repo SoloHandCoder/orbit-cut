@@ -72,6 +72,14 @@ export const NODE_SPECS: Record<GNodeType, NodeSpec> = {
   repeat: act('logic', 'Repeat', 'Runs the "Each time" arrow this many times, then carries on',
     [n('times', 'Times', 3)], { flowOuts: [{ id: 'loop', label: 'Each time' }, { id: 'then', label: 'Then' }] }),
   wait: act('logic', 'Wait', 'Waits, then carries on with the next block', [n('seconds', 'For', 1, 's')]),
+  waitUntil: act('logic', 'Wait until', 'Waits until the check is true, then carries on. Checks again on every frame',
+    [{ id: 'cond', label: 'Check', type: 'bool', def: 0 }]),
+  repeatUntil: act('logic', 'Repeat until', 'Runs the "Each time" arrow once every frame until the check is true, then carries on',
+    [{ id: 'cond', label: 'Until', type: 'bool', def: 0 }], { flowOuts: [{ id: 'loop', label: 'Each time' }, { id: 'then', label: 'Then' }] }),
+  repeatWhile: act('logic', 'Repeat while', 'Runs the "Each time" arrow once every frame while the check is true, then carries on',
+    [{ id: 'cond', label: 'While', type: 'bool', def: 1 }], { flowOuts: [{ id: 'loop', label: 'Each time' }, { id: 'then', label: 'Then' }] }),
+  repeatFor: act('logic', 'Repeat for', 'Runs the "Each time" arrow once every frame for this long, then carries on',
+    [n('seconds', 'For', 2, 's')], { flowOuts: [{ id: 'loop', label: 'Each time' }, { id: 'then', label: 'Then' }] }),
   broadcast: act('logic', 'Send message', 'Starts every "When I get a message" block with the same message', [{ id: 'message', label: 'Message', field: 'text', def: 'go' }]),
 
   // ---- Variables
@@ -181,7 +189,7 @@ export const NODE_SPECS: Record<GNodeType, NodeSpec> = {
 
 export const NODE_GROUPS: { title: string; types: GNodeType[] }[] = [
   { title: 'Events', types: ['onStart', 'everyFrame', 'everySeconds', 'atTime', 'onBeat', 'whenTrue', 'onMessage'] },
-  { title: 'Flow', types: ['wait', 'ifGate', 'repeat', 'broadcast'] },
+  { title: 'Flow', types: ['wait', 'waitUntil', 'ifGate', 'repeat', 'repeatUntil', 'repeatWhile', 'repeatFor', 'broadcast'] },
   { title: 'Move and change objects', types: ['moveTo', 'moveBy', 'turnTo', 'turnBy', 'setSize', 'changeSize', 'setVisible', 'showIf', 'setColor', 'setTexture', 'setText', 'startMotion', 'stopMotion', 'setProp', 'changeProp', 'offsetProp', 'resetObject'] },
   { title: 'Clones', types: ['clone', 'deleteClone', 'lastClone'] },
   { title: 'Variables', types: ['getVar', 'setVar', 'changeVar', 'toggleVar', 'shiftColor'] },

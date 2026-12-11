@@ -1,5 +1,5 @@
 import type { AssetKind, Project } from '../core/types'
-import { useStore } from '../store'
+import { panelShowing, useStore } from '../store'
 
 export const IMG_EXT = /\.(png|jpe?g|webp|gif|bmp|svg)$/i
 export const AUDIO_EXT = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i
@@ -74,7 +74,7 @@ function nameFromHtml(html: string): string {
  */
 export async function pasteFromClipboard(data: DataTransfer | null): Promise<void> {
   const s = useStore.getState()
-  const placeToo = s.leftPanel !== 'files'
+  const placeToo = !panelShowing(s, 'files')
   const add = async (pics: { name: string; dataUrl: string }[]): Promise<void> => {
     const ids = await s.addToLibrary('image', pics)
     if (placeToo) for (const id of ids) s.placeAsset('image', id)

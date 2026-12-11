@@ -496,3 +496,59 @@ describe('Set texture', () => {
     expect(NODE_SPECS.setTexture.flowIn).toBe(true)
   })
 })
+
+describe('wait until and frame-by-frame repeats', () => {
+  const time = (): GNode => N('t', 'time')
+  it('Wait until carries on the frame the check turns true', () => {
+    const s = scene(
+      [N('st', 'onStart'), N('wu', 'waitUntil'), N('cmp', 'compare', { op: '≥', b: 2 }), time(), N('set', 'setVar', { var: 'r', value: 1 })],
+      [A('st', 'wu'), A('wu', 'set'), W('t', 'out', 'cmp', 'a'), W('cmp', 'out', 'wu', 'cond')],
+      { vars: [V('r', 'number', 0)] }
+    )
+    expect(vars(s, 1.9).r).toBe(0)
+    expect(vars(s, 2).r).toBe(1)
+  })
+  it('Wait until goes straight on when the check is already true', () => {
+    const s = scene([N('st', 'onStart'), N('wu', 'waitUntil', { cond: 1 }), N('set', 'setVar', { var: 'r', value: 1 })], [A('st', 'wu'), A('wu', 'set')], { vars: [V('r', 'number', 0)] })
+    expect(vars(s, 0).r).toBe(1)
+  })
+  it('Repeat until loops once a frame until the check is true, then carries on', () => {
+    // Count up every frame until n reaches 10, then mark done.
+    const s = scene(
+      [N('st', 'onStart'), N('ru', 'repeatUntil'), N('get', 'getVar', { var: 'n' }), N('cmp', 'compare', { op: '≥', b: 10 }), N('inc', 'changeVar', { var: 'n', by: 1 }), N('done', 'setVar', { var: 'd', value: 1 })],
+      [A('st', 'ru'), A('ru', 'inc', 'loop'), A('ru', 'done'), W('get', 'out', 'cmp', 'a'), W('cmp', 'out', 'ru', 'cond')],
+      { vars: [V('n', 'number', 0), V('d', 'number', 0)] }
+    )
+    expect(vars(s, 0).n).toBe(1)
+    expect(vars(s, 5 / 30).n).toBe(6)
+    expect(vars(s, 5 / 30).d).toBe(0)
+    expect(vars(s, 2).n).toBe(10)
+    expect(vars(s, 2).d).toBe(1)
+  })
+  it('Repeat while stops looping when the check goes false', () => {
+    const s = scene(
+      [N('st', 'onStart'), N('rw', 'repeatWhile'), N('cmp', 'compare', { op: '<', b: 1 }), time(), N('inc', 'changeVar', { var: 'n', by: 1 })],
+      [A('st', 'rw'), A('rw', 'inc', 'loop'), W('t', 'out', 'cmp', 'a'), W('cmp', 'out', 'rw', 'cond')],
+      { vars: [V('n', 'number', 0)] }
+    )
+    // Frames 0..29 are before 1s.
+    expect(vars(s, 3).n).toBe(30)
+  })
+  it('Repeat for loops for that long, then carries on', () => {
+    const s = scene(
+      [N('st', 'onStart'), N('rf', 'repeatFor', { seconds: 0.5 }), N('inc', 'changeVar', { var: 'n', by: 1 }), N('done', 'setVar', { var: 'd', value: 1 })],
+      [A('st', 'rf'), A('rf', 'inc', 'loop'), A('rf', 'done')],
+      { vars: [V('n', 'number', 0), V('d', 'number', 0)] }
+    )
+    expect(vars(s, 0.4).d).toBe(0)
+    expect(vars(s, 1).n).toBe(15)
+    expect(vars(s, 1).d).toBe(1)
+  })
+  it('a Repeat until that never ends keeps going without freezing', () => {
+    const s = scene(
+      [N('st', 'onStart'), N('ru', 'repeatUntil', { cond: 0 }), N('mv', 'moveBy', { obj: 'box', by: '0,0.1,0', per: 'once' })],
+      [A('st', 'ru'), A('ru', 'mv', 'loop')]
+    )
+    expect(at(s, 'box', 1).py).toBeCloseTo(3.1, 5)
+  })
+})

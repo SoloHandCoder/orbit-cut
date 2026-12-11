@@ -2,6 +2,12 @@ import { create } from 'zustand'
 import { setSimInput } from '../core/sim'
 import type { Script, Variable } from '../core/types'
 import type { ScriptObject, ToMain, ToScripting } from './protocol'
+import { connectLocal } from './mainSync'
+
+/** How this copy of scripting reaches the editor: over IPC from its own window, or directly when docked. */
+let transport: { send: (m: ToMain) => void } = { send: (m) => window.api.toMain(m) }
+/** Docked scripting shares the editor's script runtime input, which the editor already keeps up to date. */
+let docked = false
 
 interface ScriptState {
   connected: boolean
@@ -29,13 +35,14 @@ interface ScriptState {
 }
 
 /** The scripting window runs the same script runtime, so it can show live values. */
-const syncSim = (s: Pick<ScriptState, 'objects' | 'scripts' | 'variables' | 'fps' | 'beats'>): void =>
-  setSimInput({ objects: s.objects, scripts: s.scripts, variables: s.variables, fps: s.fps, beats: s.beats })
+const syncSim = (s: Pick<ScriptState, 'objects' | 'scripts' | 'variables' | 'fps' | 'beats'>): void => {
+  if (!docked) setSimInput({ objects: s.objects, scripts: s.scripts, variables: s.variables, fps: s.fps, beats: s.beats })
+}
 
 export const useScript = create<ScriptState>()((set, get) => ({
   connected: false, objects: [], images: [], scripts: [], variables: [], fps: 30, beats: [], selectedId: null, selectedScriptId: null, cameraId: '',
   time: 0, playing: false, duration: 6, canUndo: false, canRedo: false,
-  send: (m) => window.api.toMain(m),
+  send: (m) => transport.send(m),
   // Optimistic: show changes now, the main window confirms with a state message.
   updateScript: (script, history = true) => {
     set((s) => ({ scripts: s.scripts.map((x) => (x.id === script.id ? script : x)) }))
@@ -70,8 +77,8 @@ export const useScript = create<ScriptState>()((set, get) => ({
   }
 }))
 
-export function startScriptSync(): () => void {
-  const off = window.api.onRelay((raw) => {
+export function startScriptSync(mode: 'window' | 'docked' = 'window'): () => void {
+  const onMsg = (raw: unknown): void => {
     const m = raw as ToScripting
     if (m.type === 'state') {
       useScript.setState({
@@ -80,7 +87,19 @@ export function startScriptSync(): () => void {
       })
       syncSim(m)
     } else if (m.type === 'time') useScript.setState({ time: m.time, playing: m.playing, duration: m.duration })
-  })
+  }
+  if (mode === 'docked') {
+    docked = true
+    const link = connectLocal(onMsg)
+    transport = { send: link.send }
+    transport.send({ type: 'hello' })
+    return () => {
+      link.close()
+      docked = false
+      transport = { send: (m) => window.api.toMain(m) }
+    }
+  }
+  const off = window.api.onRelay(onMsg)
   window.api.toMain({ type: 'hello' })
   return off
 }

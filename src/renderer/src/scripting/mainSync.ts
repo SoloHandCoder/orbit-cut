@@ -2,7 +2,24 @@ import { timelineBeats } from '../core/beats'
 import { useStore } from '../store'
 import type { ToMain, ToScripting } from './protocol'
 
-const send = (m: ToScripting): void => window.api.toScripting(m)
+/** Scripting docked in this window listens here instead of over IPC. */
+const local = new Set<(m: ToScripting) => void>()
+let handler: ((m: ToMain) => void) | null = null
+
+const send = (m: ToScripting): void => {
+  // The scripting window, if open (main drops it otherwise), and any docked copy.
+  window.api.toScripting(m)
+  for (const l of local) l(m)
+}
+
+/** For scripting docked in the main window: talk to the editor directly. */
+export function connectLocal(listen: (m: ToScripting) => void): { send: (m: ToMain) => void; close: () => void } {
+  local.add(listen)
+  return {
+    send: (m) => handler?.(m),
+    close: () => void local.delete(listen)
+  }
+}
 
 function sendState(): void {
   const s = useStore.getState()
@@ -24,8 +41,7 @@ function sendState(): void {
 
 /** Runs in the main window: answers the scripting window and keeps it up to date. */
 export function startMainSync(): () => void {
-  const offRelay = window.api.onRelay((raw) => {
-    const m = raw as ToMain | { type: 'scripting-opened' | 'scripting-closed' }
+  const handle = (m: ToMain | { type: 'scripting-opened' | 'scripting-closed' }): void => {
     const s = useStore.getState()
     switch (m.type) {
       case 'scripting-opened': s.set({ scriptingOpen: true }); break
@@ -41,8 +57,11 @@ export function startMainSync(): () => void {
       case 'redo': s.redo(); break
       case 'togglePlay': s.set({ playing: !s.playing }); break
       case 'seek': s.set({ playing: false }); s.setTime(m.time); break
+      case 'dock': s.dockScripting(); break
     }
-  })
+  }
+  handler = handle
+  const offRelay = window.api.onRelay((raw) => handle(raw as ToMain))
 
   let lastTimeSent = 0
   const sendTime = (): void => {
@@ -53,7 +72,7 @@ export function startMainSync(): () => void {
 
   let pending = false
   const offStore = useStore.subscribe((s, prev) => {
-    if (!s.scriptingOpen) return
+    if (!s.scriptingOpen && !local.size) return
     if (s.project.objects !== prev.project.objects || s.project.images !== prev.project.images || s.project.scripts !== prev.project.scripts || s.selectedScriptId !== prev.selectedScriptId || s.project.variables !== prev.project.variables || s.project.fps !== prev.project.fps || s.selectedId !== prev.selectedId || s.past !== prev.past || s.future !== prev.future || s.project.cameraId !== prev.project.cameraId || s.project.clips !== prev.project.clips || s.project.sounds !== prev.project.sounds) {
       if (!pending) {
         pending = true
@@ -69,6 +88,7 @@ export function startMainSync(): () => void {
     }
   })
   return () => {
+    handler = null
     offRelay()
     offStore()
   }

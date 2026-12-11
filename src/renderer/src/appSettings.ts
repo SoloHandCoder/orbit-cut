@@ -19,8 +19,17 @@ export const useSettings = create<SettingsState>()((set) => ({
   }
 }))
 
+let lastZoom = 0
 function apply(s: Settings): void {
   setNewKeyEase(EASE_PRESETS[s.defaultEase] ?? EASE_PRESETS['Ease in-out'])
+  const root = document.documentElement
+  root.dataset.theme = s.theme
+  root.style.setProperty('--select', s.accent)
+  root.classList.toggle('reduce-motion', s.reduceMotion)
+  if (s.uiScale !== lastZoom) {
+    lastZoom = s.uiScale
+    window.api.setZoom?.(s.uiScale)
+  }
 }
 
 /** Load settings from main and keep them in sync. Resolves once loaded. */

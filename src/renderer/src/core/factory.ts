@@ -15,11 +15,16 @@ export function newClip(sound: SoundAsset, start = 0): AudioClip {
   return { id: uid('a'), soundId: sound.id, start, offset: 0, length: sound.duration, volume: 1, fadeIn: 0, fadeOut: 0, muted: false }
 }
 
+/** The display name for a kind of object. */
+export const kindName = (k: ObjectKind): string => newObject(k).name
+
 export function newObject(kind: ObjectKind, extra: Partial<SceneObject> = {}): SceneObject {
   const names: Record<ObjectKind, string> = {
     image: 'Image', box: 'Box', sphere: 'Sphere', plane: 'Plane', camera: 'Camera', text: 'Text',
     cylinder: 'Cylinder', cone: 'Cone', pyramid: 'Pyramid', torus: 'Torus', ring: 'Ring', disc: 'Disc',
-    capsule: 'Capsule', gem: 'Gem', star: 'Star', heart: 'Heart', particles: 'Star field', model: '3D model', video: 'Video'
+    capsule: 'Capsule', gem: 'Gem', star: 'Star', heart: 'Heart', particles: 'Star field', model: '3D model', video: 'Video',
+    roundedBox: 'Rounded box', tube: 'Tube', hexagon: 'Hexagon', wedge: 'Wedge', knot: 'Knot', spring: 'Spring', arrow: 'Arrow',
+    plus: 'Plus', moon: 'Moon', bolt: 'Lightning bolt', teardrop: 'Teardrop', icosphere: 'Low-poly ball'
   }
   return {
     id: uid('o'), name: names[kind], kind, color: '#7c5cff', visible: true,

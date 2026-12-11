@@ -131,6 +131,18 @@ const P: Record<string, string> = {
   gem: 'M4 2.5h8l2.5 3.5L8 14 1.5 6zM1.5 6h13M6 2.5L5 6l3 8 3-8-1-3.5',
   star: 'M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z',
   heart: 'M8 13.5S2 9.8 2 5.8A3.1 3.1 0 0 1 8 4.4a3.1 3.1 0 0 1 6 1.4c0 4-6 7.7-6 7.7z',
+  shape_roundedBox: 'M5 2.5h6A2.5 2.5 0 0 1 13.5 5v6a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 11V5A2.5 2.5 0 0 1 5 2.5z',
+  shape_tube: 'M3 4.5a5 2 0 0 0 10 0a5 2 0 0 0-10 0zM3 4.5v7a5 2 0 0 0 10 0v-7M5.5 4.5a2.5 1 0 0 0 5 0a2.5 1 0 0 0-5 0',
+  shape_hexagon: 'M5 2.5h6l3 5.5-3 5.5H5L2 8z',
+  shape_wedge: 'M2 13.5h12L2 4zM2 4l3-1.5 9 11',
+  shape_knot: 'M8 2.5c3 0 4.5 2.5 3 5s-6 3-6 5.5c0 1 1 1.5 2 1.5M8 2.5c-3 0-4.5 2.5-3 5s6 3 6 5.5c0 1-1 1.5-2 1.5',
+  shape_spring: 'M4 3h8L4 6h8L4 9h8L4 12h8',
+  shape_arrow: 'M2 6.5h7V4l5 4-5 4V9.5H2z',
+  shape_plus: 'M6 2h4v4h4v4h-4v4H6v-4H2V6h4z',
+  shape_moon: 'M10.5 2.5A5.8 5.8 0 1 0 13.5 12 4.6 4.6 0 0 1 10.5 2.5z',
+  shape_bolt: 'M9.5 1.5L3.5 9h4l-1 5.5 6-7.5h-4z',
+  shape_teardrop: 'M8 1.5C8 1.5 3.5 7 3.5 10a4.5 4.5 0 0 0 9 0C12.5 7 8 1.5 8 1.5z',
+  shape_icosphere: 'M8 1.5l5.6 3.2v6.6L8 14.5l-5.6-3.2V4.7zM2.4 4.7L8 8l5.6-3.3M8 8v6.5M5 6.2L8 1.5l3 4.7M5 6.2h6L8 11z',
   particles: 'M3 4h.01M7.5 2.5h.01M12.5 4h.01M5 8h.01M10 7.5h.01M13.5 10.5h.01M3.5 12h.01M8.5 12.5h.01',
   shapes: 'M2.5 9.5h5v5h-5zM11.5 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 1.5l3 5H2z',
   chevron: 'M6 4l4 4-4 4',
@@ -194,9 +206,12 @@ const EXTRA: Record<string, string> = {
   setTexture: 'M2.5 2.5h11v11h-11zM2.5 6.5h11M2.5 10.5h11M6.5 2.5v11M10.5 2.5v11',
   cpu: 'M4.5 4.5h7v7h-7zM6.5 6.5h3v3h-3zM6 2v2.5M10 2v2.5M6 11.5V14M10 11.5V14M2 6h2.5M2 10h2.5M11.5 6H14M11.5 10H14',
   memory: 'M2 5h12v6H2zM4.5 5v6M7 5v6M9.5 5v6M12 5v6M3 11v2M13 11v2',
+  dock: 'M2 3h12v10H2zM2 10h12M9 3v7',
+  panels: 'M2 3h12v10H2zM6 3v10M2 9h4',
   link: 'M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1'
 }
 const ALIAS: Record<string, string> = {
+  waitUntil: 'wait', repeatUntil: 'repeat', repeatWhile: 'repeat', repeatFor: 'repeat',
   moveBy: 'move', turnTo: 'rotate', turnBy: 'rotate', rotationOf: 'rotate', changeSize: 'scale', setColor: 'color', colorOf: 'color',
   showIf: 'eye', setProp: 'sliders', changeProp: 'sliders', offsetProp: 'sliders', propertyOf: 'sliders', text: 'text',
   'recipe-cloneRow': 'clone', 'recipe-beatPulse': 'beat', 'recipe-beatColor': 'beat', 'recipe-beatFlash': 'effects', onBeat: 'beat', beatPulse: 'beat', beatCount: 'beat', 'recipe-counterText': 'setText', 'recipe-wanderAround': 'moveTo'
@@ -209,7 +224,9 @@ export type IconName = keyof typeof P
 export const KIND_ICON: Record<ObjectKind, string> = {
   image: 'image', box: 'box', sphere: 'sphere', plane: 'plane', camera: 'camera', text: 'text',
   cylinder: 'cylinder', cone: 'cone', pyramid: 'pyramid', torus: 'torus', ring: 'ring', disc: 'disc',
-  capsule: 'capsule', gem: 'gem', star: 'star', heart: 'heart', particles: 'particles', model: 'model', video: 'video'
+  capsule: 'capsule', gem: 'gem', star: 'star', heart: 'heart', particles: 'particles', model: 'model', video: 'video',
+  roundedBox: 'shape_roundedBox', tube: 'shape_tube', hexagon: 'shape_hexagon', wedge: 'shape_wedge', knot: 'shape_knot', spring: 'shape_spring',
+  arrow: 'shape_arrow', plus: 'shape_plus', moon: 'shape_moon', bolt: 'shape_bolt', teardrop: 'shape_teardrop', icosphere: 'shape_icosphere'
 }
 
 export function Icon({ name, size = 16, ...rest }: { name: IconName | string; size?: number } & SVGProps<SVGSVGElement>): JSX.Element {

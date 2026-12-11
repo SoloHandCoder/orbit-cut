@@ -3,19 +3,26 @@ import { useSettings } from '../appSettings'
 import { TRANSITIONS, transitionAllowed, type TransitionKind } from '../core/transitions'
 import { behaviorScript, BEHAVIORS, recipeScript, RECIPES, type BehaviorKind, type RecipeKind } from '../core/scripts'
 import { uid } from '../core/ids'
-import { isShape, SHAPE_KINDS, type Finish, type ObjectKind } from '../core/types'
+import { isShape, type Finish, type ObjectKind, type ShapeKind } from '../core/types'
 import { KIND_ICON } from './icons'
+import { kindName } from '../core/factory'
+import { TEXT_PRESETS } from '../core/textPresets'
 import type { MenuItem } from './Menu'
 import { TRANSITION_ICONS } from './TransitionsPanel'
 
 const st = (): ReturnType<typeof useStore.getState> => useStore.getState()
-const SHAPE_LABEL = (k: ObjectKind): string => k[0].toUpperCase() + k.slice(1)
 const FINISHES: [Finish, string][] = [['matte', 'Matte'], ['glossy', 'Glossy'], ['metal', 'Metal'], ['glow', 'Glow'], ['wire', 'Wireframe']]
 
 export function addItems(at?: { x: number; y: number; z: number }): MenuItem[] {
   return [
     { label: 'Images…', icon: 'image', shortcut: 'Ctrl+I', onSelect: async () => st().addImages(await window.api.importImages()) },
     { label: 'Text', icon: 'text', shortcut: 'T', onSelect: () => { st().addText(); if (at) moveSelected(at) } },
+    { label: 'Styled text', icon: 'text', submenu: TEXT_PRESETS.map((p): MenuItem => ({ label: p.label, onSelect: () => {
+      st().addText()
+      const id = st().selectedId
+      if (id) st().updateText(id, p.style)
+      if (at) moveSelected(at)
+    } })) },
     { label: 'Video…', icon: 'video', onSelect: () => void importAndPlace('video') },
     { label: '3D model…', icon: 'model', onSelect: () => void importAndPlace('model') },
     { label: 'Audio…', icon: 'music', onSelect: async () => st().addSounds(await window.api.importAudio()) },
@@ -24,13 +31,21 @@ export function addItems(at?: { x: number; y: number; z: number }): MenuItem[] {
   ]
 }
 
+/** The Shapes menu, in groups. Every shape kind appears once. */
+export const SHAPE_GROUPS: [string, ShapeKind[]][] = [
+  ['Basic', ['box', 'roundedBox', 'sphere', 'icosphere', 'cylinder', 'tube', 'cone', 'pyramid', 'capsule', 'hexagon', 'wedge']],
+  ['Curvy', ['torus', 'knot', 'spring', 'teardrop', 'ring', 'disc', 'plane']],
+  ['Symbols', ['star', 'heart', 'arrow', 'plus', 'moon', 'bolt', 'gem']]
+]
+
 /** Every built-in shape, plus the star field. */
 export function shapeItems(at?: { x: number; y: number; z: number }): MenuItem[] {
-  return [
-    ...SHAPE_KINDS.map((k): MenuItem => ({ label: SHAPE_LABEL(k), icon: KIND_ICON[k], onSelect: () => st().addObject(k, at) })),
-    { kind: 'separator' },
-    { label: 'Star field', icon: 'particles', onSelect: () => st().addObject('particles') }
-  ]
+  const item = (k: ShapeKind): MenuItem => ({ label: kindName(k), icon: KIND_ICON[k], onSelect: () => st().addObject(k, at) })
+  return SHAPE_GROUPS.flatMap(([label, kinds], i): MenuItem[] => [
+    ...(i > 0 ? [{ kind: 'separator' } as MenuItem] : []),
+    { kind: 'heading', label },
+    ...kinds.map(item)
+  ]).concat([{ kind: 'separator' }, { kind: 'heading', label: 'Backdrops' }, { label: 'Star field', icon: 'particles', onSelect: () => st().addObject('particles') }])
 }
 
 /** Pick files, put them in Project files, and add each to the scene. */

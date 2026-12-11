@@ -17,5 +17,7 @@ export interface ExportStats {
   memUsed: number
   memTotal: number
   encoder: { frames: number; fps: number; bytes: number; kbps: number; speed: number } | null
+  /** The encoder in use, and whether the chosen one didn't work so the CPU took over. */
+  codec: { codec: string; fellBack: boolean } | null
   fileBytes: number
 }

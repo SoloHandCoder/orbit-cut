@@ -90,3 +90,11 @@ describe('shape geometry', () => {
     expect([...a]).toEqual([...b])
   })
 })
+
+import { SHAPE_GROUPS } from '../../ui/sceneMenus'
+describe('shapes menu', () => {
+  it('lists every shape exactly once', () => {
+    const listed = SHAPE_GROUPS.flatMap(([, k]) => k)
+    expect([...listed].sort()).toEqual([...SHAPE_KINDS].sort())
+  })
+})

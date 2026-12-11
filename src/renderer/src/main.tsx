@@ -5,6 +5,7 @@ import { useStore } from './store'
 import { evaluateObject } from './core/evaluate'
 import { cloneOf } from './core/sim'
 import './styles.css'
+import { startSettingsSync } from './appSettings'
 
 const isScripting = location.hash === '#scripting'
 document.body.classList.toggle('scripting-window', isScripting)
@@ -16,5 +17,8 @@ document.body.classList.toggle('scripting-window', isScripting)
   const o = useStore.getState().project.objects.find((x) => x.id === cloneOf(id))
   return o ? evaluateObject(o, t, id) : null
 }
+
+// The scripting window follows the theme and interface size too.
+if (isScripting) void startSettingsSync()
 
 createRoot(document.getElementById('root')!).render(isScripting ? <ScriptingApp /> : <App />)

@@ -35,7 +35,8 @@ export interface Keyframe { id: string; t: number; v: number; ease: Ease }
 export type Tracks = Partial<Record<AnimProp, Keyframe[]>>
 
 export const SHAPE_KINDS = [
-  'box', 'sphere', 'plane', 'cylinder', 'cone', 'pyramid', 'torus', 'ring', 'disc', 'capsule', 'gem', 'star', 'heart'
+  'box', 'sphere', 'plane', 'cylinder', 'cone', 'pyramid', 'torus', 'ring', 'disc', 'capsule', 'gem', 'star', 'heart',
+  'roundedBox', 'tube', 'hexagon', 'wedge', 'knot', 'spring', 'arrow', 'plus', 'moon', 'bolt', 'teardrop', 'icosphere'
 ] as const
 export type ShapeKind = (typeof SHAPE_KINDS)[number]
 export type ObjectKind = ShapeKind | 'image' | 'camera' | 'text' | 'particles' | 'model' | 'video'
@@ -61,7 +62,26 @@ export interface TextStyle {
   backgroundOpacity: number
   /** How Text reveal (and Type on/off) uncovers the text: a letter, a word or a line at a time. */
   revealBy?: RevealBy
+  // Added in 0.8.5; missing in older projects means off.
+  textCase?: TextCase
+  /** A second color: the fill fades from `color` to this one. */
+  gradient?: string | null
+  gradientDir?: 'down' | 'across'
+  shadowColor?: string
+  /** 0 = no shadow. */
+  shadowOpacity?: number
+  shadowBlur?: number
+  shadowX?: number
+  shadowY?: number
+  /** Wrap lines longer than this, in scene units. 0 = never wrap. */
+  wrapWidth?: number
+  underline?: boolean
+  /** Corner roundness of the background box, 0..1. */
+  boxRadius?: number
+  /** Room around the text inside the background box, as a multiple of the usual. */
+  boxPadding?: number
 }
+export type TextCase = 'none' | 'upper' | 'lower' | 'title'
 export type RevealBy = 'letters' | 'words' | 'lines'
 
 export interface GNode {
@@ -109,7 +129,7 @@ export type GNodeType =
   // events
   | 'onStart' | 'everyFrame' | 'everySeconds' | 'atTime' | 'whenTrue' | 'onMessage' | 'onBeat'
   // flow
-  | 'ifGate' | 'repeat' | 'wait' | 'broadcast'
+  | 'ifGate' | 'repeat' | 'wait' | 'broadcast' | 'waitUntil' | 'repeatUntil' | 'repeatWhile' | 'repeatFor'
   // variable actions
   | 'setVar' | 'changeVar' | 'toggleVar' | 'shiftColor'
   // object actions
@@ -198,7 +218,26 @@ export interface AudioClip {
   muted: boolean
 }
 
-export type Aspect = '16:9' | '9:16' | '1:1'
+/** Frame shape as "width:height", e.g. '16:9', '9:16', '1:1', or any custom one like '4:5' or '2.39:1'. */
+export type Aspect = string
+export const ASPECT_PRESETS = ['16:9', '9:16', '1:1'] as const
+
+/** Width divided by height. Anything unreadable counts as 16:9. */
+export function aspectRatio(a: string): number {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*[:x×/]\s*(\d+(?:\.\d+)?)\s*$/.exec(a ?? '')
+  if (!m) return 16 / 9
+  const r = parseFloat(m[1]) / parseFloat(m[2])
+  return Number.isFinite(r) && r > 0 ? Math.min(8, Math.max(1 / 8, r)) : 16 / 9
+}
+
+/** Tidy a typed shape into "w:h", or null if it isn't one. */
+export function parseAspect(text: string): string | null {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*[:x×/]\s*(\d+(?:\.\d+)?)\s*$/.exec(text)
+  if (!m) return null
+  const w = parseFloat(m[1]), h = parseFloat(m[2])
+  if (!(w > 0 && h > 0) || w / h > 8 || h / w > 8) return null
+  return `${+w.toFixed(3)}:${+h.toFixed(3)}`
+}
 export type BackgroundFit = 'fill' | 'fit' | 'stretch'
 
 export interface Project {

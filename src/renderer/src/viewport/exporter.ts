@@ -3,7 +3,7 @@ import { sceneCamera } from './SceneObjects'
 import { applyAll } from './registry'
 import { backgroundTexture } from './background'
 import { useStore } from '../store'
-import type { Aspect } from '../core/types'
+import { aspectRatio, type Aspect } from '../core/types'
 import { evaluateObject } from '../core/evaluate'
 import { fxActive, fxValues, PostFx } from './postfx'
 import { allLoaded } from './loading'
@@ -27,15 +27,27 @@ export function gpuName(): string | null {
 
 export const RESOLUTIONS = { '720p': 720, '1080p': 1080, '4K': 2160 } as const
 export type ResolutionKey = keyof typeof RESOLUTIONS
+/** A preset name, or a custom short-side height in pixels. */
+export type Resolution = ResolutionKey | number
 
-/** Output size for an aspect and the short-side resolution. Always even. */
-export function exportSize(aspect: Aspect, res: ResolutionKey): { width: number; height: number } {
-  const short = RESOLUTIONS[res]
-  const even = (n: number): number => Math.round(n / 2) * 2
-  if (aspect === '1:1') return { width: short, height: short }
-  const long = even((short * 16) / 9)
-  return aspect === '16:9' ? { width: long, height: short } : { width: short, height: long }
+export const MIN_SHORT = 144, MAX_LONG = 7680
+
+/** Pixels on the short side. */
+export const shortSide = (res: Resolution): number => (typeof res === 'number' ? res : RESOLUTIONS[res] ?? 1080)
+
+/** Output size for an aspect and the short-side resolution. Always even, never past 8K on the long side. */
+export function exportSize(aspect: Aspect, res: Resolution): { width: number; height: number } {
+  const even = (n: number): number => Math.max(2, Math.round(n / 2) * 2)
+  const r = aspectRatio(aspect)
+  let short = Math.max(MIN_SHORT, shortSide(res))
+  const longFor = (s: number): number => s * Math.max(r, 1 / r)
+  if (longFor(short) > MAX_LONG) short = MAX_LONG / Math.max(r, 1 / r)
+  const a = even(short), b = even(longFor(short))
+  return r >= 1 ? { width: b, height: a } : { width: a, height: b }
 }
+
+/** A label for a resolution: "1080p", or "1440p" for a custom one. */
+export const resLabel = (res: Resolution): string => (typeof res === 'number' ? `${res}p` : res)
 
 export interface ExportJob {
   width: number

@@ -1,5 +1,6 @@
+import { flyWantsKey } from '../viewport/fly'
 import { useEffect, useRef, useState } from 'react'
-import { useStore } from '../store'
+import { selectionOf, useStore } from '../store'
 import { startMainSync } from '../scripting/mainSync'
 import { startPlaybackSync } from '../audio/playback'
 import { Toolbar } from './Toolbar'
@@ -10,9 +11,11 @@ import { ExportDialog } from './ExportDialog'
 import { UpdateBanner } from './UpdateBanner'
 import { SettingsDialog } from './settings/SettingsDialog'
 import { Welcome } from './Welcome'
-import { startSettingsSync } from '../appSettings'
+import { startSettingsSync, useSettings } from '../appSettings'
 import { startLifecycle } from '../lifecycle'
 import { Viewport } from '../viewport/Viewport'
+import { Workspace } from './dock/Workspace'
+import { DockedScripting, openScripting, scriptingFocused, toggleFiles } from './dock/panels'
 import { ViewportBoundary } from '../viewport/ViewportBoundary'
 
 import { ASSET_DRAG, AUDIO_EXT, FONT_EXT, IMG_EXT, MODEL_EXT, VIDEO_EXT, pasteFromClipboard, readAsDataUrl } from './files'
@@ -21,7 +24,6 @@ import { FilesPanel } from './FilesPanel'
 
 export function App(): JSX.Element {
   const toast = useStore((s) => s.toast)
-  const leftPanel = useStore((s) => s.leftPanel)
   const name = useStore((s) => s.project.name)
   const dirty = useStore((s) => s.dirty)
   const [exportOpen, setExportOpen] = useState(false)
@@ -70,10 +72,23 @@ export function App(): JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+      if (flyWantsKey(e.key)) return
+      // Typing in docked scripting (Delete removes blocks there) mustn't reach the editor's shortcuts.
+      if (scriptingFocused() && !(e.ctrlKey || e.metaKey) && e.key !== ' ') return
       const s = useStore.getState()
       const mod = e.ctrlKey || e.metaKey
       const k = e.key.toLowerCase()
       if (mod && k === ',') { e.preventDefault(); s.set({ settingsOpen: s.settingsOpen ? null : 'general' }); return }
+      if (mod && (k === '=' || k === '+' || k === '-' || k === '0')) {
+        // Interface size, in the same steps as Settings > Appearance.
+        e.preventDefault()
+        const steps = [0.9, 1, 1.1, 1.25, 1.4]
+        const cur = useSettings.getState().settings.uiScale
+        const i = steps.reduce((b, v, j) => (Math.abs(v - cur) < Math.abs(steps[b] - cur) ? j : b), 0)
+        const next = k === '0' ? 1 : steps[Math.max(0, Math.min(steps.length - 1, i + (k === '-' ? -1 : 1)))]
+        useSettings.getState().update({ uiScale: next })
+        return
+      }
       if (s.settingsOpen || s.welcomeOpen || s.exporting) return
       if (!mod && e.key === '?') { s.set({ settingsOpen: 'shortcuts' }); return }
       if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) s.redo(); else s.undo() }
@@ -91,9 +106,9 @@ export function App(): JSX.Element {
         }, 60)
       }
       else if (mod && k === 'e') { e.preventDefault(); setExportOpen(true) }
-      else if (mod && k === 'k') { e.preventDefault(); window.api.openScripting() }
+      else if (mod && k === 'k') { e.preventDefault(); openScripting() }
       else if (mod && k === 'a') { e.preventDefault(); s.selectAll() }
-      else if (mod && k === 'l') { e.preventDefault(); s.set({ leftPanel: s.leftPanel === 'files' ? 'scene' : 'files' }) }
+      else if (mod && k === 'l') { e.preventDefault(); toggleFiles() }
       else if (mod && k === 'i') { e.preventDefault(); window.api.importImages().then(s.addImages) }
       else if (mod) return
       else if (k === ' ') { e.preventDefault(); s.set({ playing: !s.playing }) }
@@ -116,7 +131,11 @@ export function App(): JSX.Element {
       else if (k === 'delete' || k === 'backspace') {
         if (s.selectedClipId) s.removeClip(s.selectedClipId)
         else if (s.selectedKey) s.deleteKey(s.selectedKey)
-        else s.removeSelected()
+        else {
+          const n = selectionOf(s).length
+          if (n && useSettings.getState().settings.confirmDelete && !window.confirm(n === 1 ? 'Delete the selected object?' : `Delete ${n} objects?`)) return
+          s.removeSelected()
+        }
       }
     }
     window.addEventListener('keydown', onKey)
@@ -174,16 +193,16 @@ export function App(): JSX.Element {
     >
       <Toolbar onExport={() => setExportOpen(true)} />
       <UpdateBanner />
-      <div className="main">
-        {leftPanel === 'files' ? <FilesPanel /> : <Outliner />}
-        <ViewportBoundary>
-          <Viewport />
-        </ViewportBoundary>
-        <Inspector />
-      </div>
-      <div className="bottom">
-        <Timeline />
-      </div>
+      <Workspace
+        panels={{
+          viewport: <ViewportBoundary><Viewport /></ViewportBoundary>,
+          outliner: <Outliner />,
+          files: <FilesPanel />,
+          inspector: <Inspector />,
+          timeline: <div className="bottom-timeline"><Timeline /></div>,
+          scripting: <DockedScripting />
+        }}
+      />
       {exportOpen && <ExportDialog onClose={() => setExportOpen(false)} />}
       <SettingsDialog />
       <Welcome />

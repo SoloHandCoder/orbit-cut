@@ -6,17 +6,17 @@ import * as THREE from 'three'
 import { pickForMenu, selectionOf, useStore } from '../store'
 import { evaluateObject } from '../core/evaluate'
 import { sampleTrack } from '../core/tracks'
-import type { AnimProp } from '../core/types'
+import { aspectRatio, type AnimProp } from '../core/types'
 import { HELPER_LAYER, meshRefs, sceneCamera, SceneObjects } from './SceneObjects'
 import { Menu, type MenuItem } from '../ui/Menu'
 import { objectMenu, sceneMenu } from '../ui/sceneMenus'
 import { applyAll } from './registry'
-import { ASPECT_RATIO } from './applyTransform'
 import { setExportContext } from './exporter'
 import { fxActive, fxValues, PostFx } from './postfx'
 import { backgroundTexture, onBackgroundLoaded } from './background'
 import { playbackTick } from '../audio/playback'
 import { useSettings } from '../appSettings'
+import { fly, FLY_KEYS, flyStep } from './fly'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 
 /** Soft studio reflections so glossy and metal shapes have something to reflect. Built locally, no downloads. */
@@ -41,6 +41,8 @@ const DPR = { full: [1, 2], balanced: [1, 1.25], fast: [0.75, 0.75] } as const
 
 const R2D = 180 / Math.PI
 const freeCam = new THREE.PerspectiveCamera(45, 1, 0.05, 2000)
+// For tests: where the free view's camera is.
+;(window as unknown as { __orbitFreeCam?: () => number[] }).__orbitFreeCam = () => freeCam.position.toArray()
 freeCam.position.set(7, 5, 11)
 freeCam.layers.enable(HELPER_LAYER)
 
@@ -159,6 +161,76 @@ function FocusOnSelected(): null {
     return () => cancelAnimationFrame(raf)
   }, [nonce, controls])
   return null
+}
+
+/** Hold the right mouse button and use WASD (Q/E down/up, Shift faster) to fly the free view. */
+function FlyControls(): null {
+  const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null
+  const speed = useSettings((s) => s.settings.flySpeed)
+  const shift = useRef(false)
+  useEffect(() => {
+    const down = (e: KeyboardEvent): void => {
+      shift.current = e.shiftKey
+      const k = e.key.toLowerCase()
+      if (!fly.held || !FLY_KEYS.has(k)) return
+      const tag = (e.target as HTMLElement).tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      fly.keys.add(k)
+      fly.used = true
+      e.preventDefault()
+    }
+    const up = (e: KeyboardEvent): void => {
+      shift.current = e.shiftKey
+      fly.keys.delete(e.key.toLowerCase())
+    }
+    const release = (): void => {
+      fly.held = false
+      fly.keys.clear()
+    }
+    window.addEventListener('keydown', down, true)
+    window.addEventListener('keyup', up, true)
+    window.addEventListener('blur', release)
+    const pUp = (e: PointerEvent): void => { if (e.button === 2) release() }
+    window.addEventListener('pointerup', pUp)
+    return () => {
+      window.removeEventListener('pointerup', pUp)
+      window.removeEventListener('keydown', down, true)
+      window.removeEventListener('keyup', up, true)
+      window.removeEventListener('blur', release)
+    }
+  }, [])
+  useFrame((_, dt) => {
+    if (!controls || fly.keys.size === 0 || !fly.held) return
+    const fwd = controls.target.clone().sub(freeCam.position)
+    const move = flyStep(fly.keys, fwd, Math.min(dt, 0.1), speed, shift.current)
+    freeCam.position.add(move)
+    controls.target.add(move)
+    controls.update()
+  })
+  return null
+}
+
+/** Frames drawn per second, for Settings > Performance > Show the frame rate. */
+const fpsMeter = { frames: 0, since: performance.now(), value: 0 }
+function FpsSampler(): null {
+  useFrame(() => {
+    fpsMeter.frames++
+    const now = performance.now()
+    if (now - fpsMeter.since >= 500) {
+      fpsMeter.value = (fpsMeter.frames * 1000) / (now - fpsMeter.since)
+      fpsMeter.frames = 0
+      fpsMeter.since = now
+    }
+  })
+  return null
+}
+function FpsBadge(): JSX.Element {
+  const [v, setV] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => setV(fpsMeter.value), 500)
+    return () => clearInterval(id)
+  }, [])
+  return <div className="fps-badge" aria-label="Frame rate">{v ? Math.round(v) : '–'} fps</div>
 }
 
 function CameraSwitch(): null {
@@ -294,10 +366,11 @@ export function Viewport(): JSX.Element {
   const showGrid = useSettings((s) => s.settings.showGrid)
   const guides = useSettings((s) => s.settings.framingGuides)
   const quality = useSettings((s) => s.settings.previewQuality)
+  const showFps = useSettings((s) => s.settings.showFps)
   const wrap = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
   const rightDown = useRef<{ x: number; y: number } | null>(null)
-  const ratio = ASPECT_RATIO[aspect]
+  const ratio = aspectRatio(aspect)
   const style = useMemo(
     () => (view === 'camera' ? { aspectRatio: String(ratio), maxWidth: '100%', maxHeight: '100%', width: ratio >= 1 ? '100%' : 'auto', height: ratio >= 1 ? 'auto' : '100%' } : { width: '100%', height: '100%' }),
     [view, ratio]
@@ -308,7 +381,11 @@ export function Viewport(): JSX.Element {
       className="viewport"
       ref={wrap}
       onPointerDownCapture={(e) => {
-        if (e.button === 2) rightDown.current = { x: e.clientX, y: e.clientY }
+        if (e.button === 2) {
+          rightDown.current = { x: e.clientX, y: e.clientY }
+          fly.held = useStore.getState().view === 'free'
+          fly.used = false
+        }
       }}
       onPointerUpCapture={(e) => {
         // Right-drag pans the view, so the menu opens on release, and only if the mouse barely moved.
@@ -316,6 +393,9 @@ export function Viewport(): JSX.Element {
         const d = rightDown.current
         if (e.button !== 2 || !d) return
         rightDown.current = null
+        fly.held = false
+        fly.keys.clear()
+        if (fly.used) return
         if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4 || exporting) return
         const id = pickAt(e.clientX, e.clientY)
         if (id) pickForMenu(id)
@@ -346,6 +426,8 @@ export function Viewport(): JSX.Element {
           <StudioLight />
           <Picker />
           <FocusOnSelected />
+          {showFps && <FpsSampler />}
+          {view === 'free' && <FlyControls />}
           <CameraSwitch />
           <Driver />
           <Render />
@@ -357,6 +439,7 @@ export function Viewport(): JSX.Element {
           </div>
         )}
       </div>
+      {showFps && !exporting && <FpsBadge />}
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       <div className="viewport-badge">{view === 'camera' ? `Camera view, ${aspect}` : 'Free view'}</div>
     </div>
