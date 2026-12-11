@@ -10,6 +10,17 @@ export const setExportContext = (c: typeof ctx): void => {
   ctx = c
 }
 
+/** The graphics card the 3D view renders on, as the driver names it (or null if it won't say). */
+export function gpuName(): string | null {
+  const gl = ctx?.gl.getContext()
+  if (!gl) return null
+  const ext = gl.getExtension('WEBGL_debug_renderer_info')
+  const raw = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER))
+  // "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x2503) Direct3D11 vs_5_0 ps_5_0, D3D11)" → "NVIDIA GeForce RTX 3060"
+  const m = raw.match(/^ANGLE \(([^,]+),\s*([^,]+?)(?:\s*\(0x[0-9a-f]+\))?(?:\s+Direct3D.*|\s+vs_.*|\s+OpenGL.*)?,/i)
+  return (m ? m[2] : raw).replace(/\s+/g, ' ').trim() || null
+}
+
 export const RESOLUTIONS = { '720p': 720, '1080p': 1080, '4K': 2160 } as const
 export type ResolutionKey = keyof typeof RESOLUTIONS
 

@@ -72,6 +72,14 @@ export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
         {s.project.name}
         {s.dirty && <span className="dirty" title="Unsaved changes" />}
       </div>
+      <button
+        className={`tb-btn ${s.leftPanel === 'files' ? 'on' : ''}`}
+        onClick={() => s.set({ leftPanel: s.leftPanel === 'files' ? 'scene' : 'files' })}
+        title="Project files: every picture, sound and font in this project (Ctrl+L)"
+        aria-pressed={s.leftPanel === 'files'}
+      >
+        <Icon name="library" /> Project files
+      </button>
       <button className={`tb-btn ${s.scriptingOpen ? 'on' : ''}`} onClick={() => window.api.openScripting()} title="Open the scripting window (Ctrl+K)">
         <Icon name="nodes" /> Scripting
       </button>

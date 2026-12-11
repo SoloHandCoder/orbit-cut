@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { startMainSync } from '../scripting/mainSync'
 import { startPlaybackSync } from '../audio/playback'
@@ -15,19 +15,13 @@ import { startLifecycle } from '../lifecycle'
 import { Viewport } from '../viewport/Viewport'
 import { ViewportBoundary } from '../viewport/ViewportBoundary'
 
-const IMG_EXT = /\.(png|jpe?g|webp|gif|bmp|svg)$/i
-const AUDIO_EXT = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i
-const FONT_EXT = /\.(ttf|otf|woff2?)$/i
-
-const readAsDataUrl = (f: File): Promise<{ name: string; dataUrl: string }> =>
-  new Promise((resolve) => {
-    const r = new FileReader()
-    r.onload = () => resolve({ name: f.name.replace(/\.[^.]+$/, ''), dataUrl: String(r.result) })
-    r.readAsDataURL(f)
-  })
+import { ASSET_DRAG, AUDIO_EXT, FONT_EXT, IMG_EXT, pasteFromClipboard, readAsDataUrl } from './files'
+import type { AssetKind } from '../core/types'
+import { FilesPanel } from './FilesPanel'
 
 export function App(): JSX.Element {
   const toast = useStore((s) => s.toast)
+  const leftPanel = useStore((s) => s.leftPanel)
   const name = useStore((s) => s.project.name)
   const dirty = useStore((s) => s.dirty)
   const [exportOpen, setExportOpen] = useState(false)
@@ -57,6 +51,21 @@ export function App(): JSX.Element {
     }
   }, [])
 
+  const pasteHandled = useRef(true)
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent): void => {
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement | null)?.isContentEditable) return
+      const s = useStore.getState()
+      if (s.settingsOpen || s.welcomeOpen || s.exporting) return
+      pasteHandled.current = true
+      e.preventDefault()
+      pasteFromClipboard(e.clipboardData)
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const tag = (e.target as HTMLElement).tagName
@@ -74,9 +83,16 @@ export function App(): JSX.Element {
       else if (mod && k === 'n') { e.preventDefault(); s.newFile() }
       else if (mod && k === 'd') { e.preventDefault(); s.duplicateSelected() }
       else if (mod && k === 'c') { e.preventDefault(); s.copySelected() }
-      else if (mod && k === 'v') { e.preventDefault(); s.paste() }
+      else if (mod && k === 'v') {
+        // The paste event (below) sees pictures on the clipboard. If none comes, paste a copied object.
+        pasteHandled.current = false
+        setTimeout(() => {
+          if (!pasteHandled.current) useStore.getState().paste()
+        }, 60)
+      }
       else if (mod && k === 'e') { e.preventDefault(); setExportOpen(true) }
       else if (mod && k === 'k') { e.preventDefault(); window.api.openScripting() }
+      else if (mod && k === 'l') { e.preventDefault(); s.set({ leftPanel: s.leftPanel === 'files' ? 'scene' : 'files' }) }
       else if (mod && k === 'i') { e.preventDefault(); window.api.importImages().then(s.addImages) }
       else if (mod) return
       else if (k === ' ') { e.preventDefault(); s.set({ playing: !s.playing }) }
@@ -107,6 +123,12 @@ export function App(): JSX.Element {
   const onDrop = async (e: React.DragEvent): Promise<void> => {
     e.preventDefault()
     setDragOver(false)
+    const asset = e.dataTransfer.getData(ASSET_DRAG)
+    if (asset) {
+      const a = JSON.parse(asset) as { kind: AssetKind; id: string }
+      useStore.getState().placeAsset(a.kind, a.id)
+      return
+    }
     const files = [...e.dataTransfer.files]
     const orbit = files.find((f) => f.name.toLowerCase().endsWith('.orbit'))
     if (orbit) {
@@ -130,6 +152,11 @@ export function App(): JSX.Element {
     <div
       className={`app ${dragOver ? 'drag' : ''}`}
       onDragOver={(e) => {
+        if (e.dataTransfer.types.includes(ASSET_DRAG)) {
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+          return
+        }
         if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
         setDragOver(true)
@@ -140,7 +167,7 @@ export function App(): JSX.Element {
       <Toolbar onExport={() => setExportOpen(true)} />
       <UpdateBanner />
       <div className="main">
-        <Outliner />
+        {leftPanel === 'files' ? <FilesPanel /> : <Outliner />}
         <ViewportBoundary>
           <Viewport />
         </ViewportBoundary>

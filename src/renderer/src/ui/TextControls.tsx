@@ -2,6 +2,7 @@ import { useStore } from '../store'
 import { SYSTEM_FONTS } from '../core/text'
 import type { SceneObject, TextStyle } from '../core/types'
 import { NumberField } from './NumberField'
+import { ColorField } from './ColorField'
 
 const WEIGHTS: [number, string][] = [[300, 'Light'], [400, 'Regular'], [600, 'Semibold'], [700, 'Bold'], [900, 'Black']]
 
@@ -68,7 +69,7 @@ export function TextControls({ obj }: { obj: SceneObject }): JSX.Element {
       <div className="prop-group two">
         <div>
           <label>Color</label>
-          <input type="color" value={t.color} onChange={(e) => up({ color: e.target.value }, false)} />
+          <ColorField label="Text color" value={t.color} onBegin={beginEdit} onChange={(c) => up({ color: c }, false)} />
         </div>
         <div>
           <label>Line height</label>
@@ -83,14 +84,14 @@ export function TextControls({ obj }: { obj: SceneObject }): JSX.Element {
         <div>
           <label>Outline</label>
           <div className="inline">
-            <input type="color" value={t.outlineColor} onChange={(e) => up({ outlineColor: e.target.value }, false)} />
+            <ColorField label="Outline color" value={t.outlineColor} onBegin={beginEdit} onChange={(c) => up({ outlineColor: c }, false)} />
             <NumberField value={t.outlineWidth} step={0.5} digits={0} min={0} max={40} onBegin={beginEdit} onChange={(v, f) => up({ outlineWidth: v }, f)} />
           </div>
         </div>
         <div>
           <label>Background</label>
           <div className="inline">
-            <input type="color" value={t.background} onChange={(e) => up({ background: e.target.value }, false)} />
+            <ColorField label="Text background color" value={t.background} onBegin={beginEdit} onChange={(c) => up({ background: c }, false)} />
             <NumberField value={t.backgroundOpacity} step={0.02} digits={2} min={0} max={1} onBegin={beginEdit} onChange={(v, f) => up({ backgroundOpacity: v }, f)} />
           </div>
         </div>

@@ -10,7 +10,7 @@ import { simInputOf } from './core/evaluate'
 import { freeScriptName, newScript, retargetScripts, scriptsOnlyFor } from './core/scripts'
 import { fromTemplate, type TemplateId } from './core/templates'
 import { contentEnd, growDuration, MAX_DURATION } from './core/timeline'
-import type { AnimProp, AudioClip, Ease, Finish, FontAsset, ImageAsset, ObjectKind, Project, Script, SceneObject, SoundAsset, TextStyle, Variable } from './core/types'
+import type { AnimProp, AssetKind, AudioClip, Ease, Finish, FontAsset, ImageAsset, ObjectKind, Project, Script, SceneObject, SoundAsset, TextStyle, Variable } from './core/types'
 
 export type SettingsSection = 'updates' | 'general' | 'editor' | 'export' | 'performance' | 'shortcuts' | 'about'
 export type GizmoMode = 'translate' | 'rotate' | 'scale'
@@ -29,6 +29,8 @@ interface State {
   view: 'free' | 'camera'
   gizmo: GizmoMode
   inspectorTab: 'properties' | 'transitions' | 'motion'
+  /** What the left column shows: the scene list or Project files. */
+  leftPanel: 'scene' | 'files'
   scriptingOpen: boolean
   exporting: boolean
   toast: string | null
@@ -64,6 +66,17 @@ interface State {
   /** Puts a picture behind the scene, or removes it with null. */
   setBackgroundImage: (img: { name: string; dataUrl: string } | null) => Promise<void>
   addText: () => void
+  /** Adds pictures, sounds or fonts to Project files without putting them in the scene. Returns their ids. */
+  addToLibrary: (kind: AssetKind, files: { name: string; dataUrl: string }[]) => Promise<string[]>
+  /** Opens a file picker and adds what was chosen to Project files. */
+  importToLibrary: (kind: AssetKind) => Promise<string[]>
+  /** Puts something from Project files into the scene: a picture panel, a clip at the playhead, a text in that font. */
+  placeAsset: (kind: AssetKind, id: string) => void
+  renameAsset: (kind: AssetKind, id: string, name: string) => void
+  /** Deletes a file and everything that uses it (panels, clips); textures and fonts fall back. */
+  removeAsset: (kind: AssetKind, id: string) => void
+  /** Wraps a picture around a shape (null takes it off). The first texture also turns the tint white. */
+  setTexture: (objId: string, imageId: string | null) => void
   updateText: (id: string, patch: Partial<TextStyle>, history?: boolean) => void
   addFont: (f: { name: string; dataUrl: string }) => string
   addSounds: (files: { name: string; dataUrl: string }[]) => Promise<void>
@@ -140,6 +153,7 @@ export const useStore = create<State>()((set, get) => ({
   view: 'free',
   gizmo: 'translate',
   inspectorTab: 'properties',
+  leftPanel: 'scene',
   scriptingOpen: false,
   exporting: false,
   toast: null,
@@ -234,6 +248,8 @@ export const useStore = create<State>()((set, get) => ({
       scripts,
       variables: variablesUsed(scripts, project.variables ?? [])
     }
+    // Replace an old picture on the system clipboard, so Ctrl+V pastes this object.
+    window.api?.clipboardWriteText?.(`Orbit Cut: ${o.name}`).catch(() => {})
     get().flash(`Copied ${o.name}`)
   },
   canPaste: () => clipboard !== null,
@@ -312,23 +328,114 @@ export const useStore = create<State>()((set, get) => ({
 
   setBackgroundImage: async (img) => {
     if (!img) {
-      get().edit((p) => {
-        const id = p.backgroundImageId
-        const used = id && p.objects.some((o) => o.imageId === id)
-        const images = { ...p.images }
-        if (id && !used) delete images[id]
-        return { ...p, images, backgroundImageId: undefined }
-      })
+      get().edit((p) => ({ ...p, backgroundImageId: undefined }))
       return
     }
     const asset: ImageAsset = { id: uid('img'), name: img.name, dataUrl: img.dataUrl, ...(await loadImageSize(img.dataUrl)) }
-    get().edit((p) => {
-      const images = { ...p.images, [asset.id]: asset }
-      const old = p.backgroundImageId
-      if (old && !p.objects.some((o) => o.imageId === old)) delete images[old]
-      return { ...p, images, backgroundImageId: asset.id }
-    })
+    get().edit((p) => ({ ...p, images: { ...p.images, [asset.id]: asset }, backgroundImageId: asset.id }))
   },
+
+  addToLibrary: async (kind, files) => {
+    const ids: string[] = []
+    if (kind === 'image') {
+      const assets: ImageAsset[] = await Promise.all(files.map(async (f) => ({ id: uid('img'), name: f.name, dataUrl: f.dataUrl, ...(await loadImageSize(f.dataUrl)) })))
+      get().edit((p) => ({ ...p, images: { ...p.images, ...Object.fromEntries(assets.map((a) => [a.id, a])) } }))
+      ids.push(...assets.map((a) => a.id))
+    } else if (kind === 'sound') {
+      const sounds: SoundAsset[] = []
+      for (const f of files) {
+        const id = uid('snd')
+        try {
+          sounds.push({ id, name: f.name, dataUrl: f.dataUrl, duration: (await audio.load({ id, dataUrl: f.dataUrl })).duration })
+        } catch {
+          get().flash(`"${f.name}" could not be read as audio`)
+        }
+      }
+      if (sounds.length) get().edit((p) => ({ ...p, sounds: { ...p.sounds, ...Object.fromEntries(sounds.map((x) => [x.id, x])) } }))
+      ids.push(...sounds.map((x) => x.id))
+    } else {
+      for (const f of files) ids.push(get().addFont(f))
+    }
+    if (ids.length) get().flash(`Added ${ids.length} ${ids.length === 1 ? 'file' : 'files'} to Project files`)
+    return ids
+  },
+
+  importToLibrary: async (kind) => {
+    const api = window.api
+    const files = kind === 'image' ? await api.importImages() : kind === 'sound' ? await api.importAudio() : [await api.importFont()].filter((x): x is { name: string; dataUrl: string } => !!x)
+    return files.length ? get().addToLibrary(kind, files) : []
+  },
+
+  placeAsset: (kind, id) => {
+    const p0 = get().project
+    if (kind === 'image') {
+      const a = p0.images[id]
+      if (!a) return
+      const o = imageObject(a)
+      get().edit((p) => ({ ...p, objects: [...p.objects, o] }))
+      set({ selectedId: o.id, inspectorTab: 'properties' })
+    } else if (kind === 'sound') {
+      const snd = p0.sounds[id]
+      if (!snd) return
+      const clip = newClip(snd, Math.round(get().time * 1000) / 1000)
+      get().edit((p) => ({ ...p, clips: [...p.clips, clip] }))
+      set({ selectedClipId: clip.id, selectedKey: null })
+    } else {
+      const f = p0.fonts[id]
+      if (!f) return
+      const sel = p0.objects.find((o) => o.id === get().selectedId && o.kind === 'text')
+      if (sel) get().updateText(sel.id, { font: f.id })
+      else {
+        const o = textObject(f.name)
+        o.text!.font = f.id
+        get().edit((p) => ({ ...p, objects: [...p.objects, o] }))
+        set({ selectedId: o.id, inspectorTab: 'properties' })
+      }
+    }
+  },
+
+  renameAsset: (kind, id, name) =>
+    get().edit((p) => {
+      const key = kind === 'image' ? 'images' : kind === 'sound' ? 'sounds' : 'fonts'
+      const bag = p[key] as Record<string, { name: string }>
+      if (!bag[id] || !name.trim()) return p
+      return { ...p, [key]: { ...bag, [id]: { ...bag[id], name: name.trim() } } }
+    }),
+
+  removeAsset: (kind, id) => {
+    get().edit((p) => {
+      if (kind === 'image') {
+        const images = { ...p.images }
+        delete images[id]
+        return {
+          ...p,
+          images,
+          backgroundImageId: p.backgroundImageId === id ? undefined : p.backgroundImageId,
+          objects: p.objects.filter((o) => !(o.kind === 'image' && o.imageId === id)).map((o) => (o.textureId === id ? { ...o, textureId: undefined } : o))
+        }
+      }
+      if (kind === 'sound') {
+        const sounds = { ...p.sounds }
+        delete sounds[id]
+        return { ...p, sounds, clips: p.clips.filter((c) => c.soundId !== id) }
+      }
+      const fonts = { ...p.fonts }
+      delete fonts[id]
+      return { ...p, fonts, objects: p.objects.map((o) => (o.text?.font === id ? { ...o, text: { ...o.text, font: 'Segoe UI' } } : o)) }
+    })
+    const { selectedId, selectedClipId, project } = get()
+    if (selectedId && !project.objects.some((o) => o.id === selectedId)) set({ selectedId: null })
+    if (selectedClipId && !project.clips.some((c) => c.id === selectedClipId)) set({ selectedClipId: null })
+  },
+
+  setTexture: (objId, imageId) =>
+    get().updateObject(objId, (o) => ({
+      ...o,
+      textureId: imageId ?? undefined,
+      // Show the picture's own colors the first time; the color then works as a tint.
+      color: imageId && !o.textureId ? '#ffffff' : o.color,
+      textureTiles: imageId ? o.textureTiles ?? 1 : o.textureTiles
+    })),
 
   addText: () => {
     const o = textObject('Your text')
@@ -374,9 +481,8 @@ export const useStore = create<State>()((set, get) => ({
 
   removeClip: (id) => {
     get().edit((p) => {
-      const clips = p.clips.filter((c) => c.id !== id)
-      const used = new Set(clips.map((c) => c.soundId))
-      return { ...p, clips, sounds: Object.fromEntries(Object.entries(p.sounds).filter(([sid]) => used.has(sid))) }
+      // The sound stays in Project files, so it can be placed again.
+      return { ...p, clips: p.clips.filter((c) => c.id !== id) }
     })
     set({ selectedClipId: null })
   },

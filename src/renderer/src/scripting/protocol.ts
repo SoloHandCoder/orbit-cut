@@ -16,6 +16,8 @@ export type ToScripting =
   | {
       type: 'state'
       objects: ScriptObject[]
+      /** Pictures in Project files, for Set texture. */
+      images: { id: string; name: string }[]
       scripts: Script[]
       variables: Variable[]
       fps: number

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, statSync } from 'fs'
 import { createRequire } from 'module'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { Encoder } from '../src/main/ffmpeg'
+import { Encoder, parseProgress } from '../src/main/ffmpeg'
 
 const bin: string = createRequire(import.meta.url)('ffmpeg-static')
 const probe = (file: string): string => {
@@ -72,4 +72,14 @@ describe('MP4 encoder with audio', () => {
     expect(info).toMatch(/h264/)
     expect(info).toMatch(/Duration: 00:00:02\.0/)
   }, 30000)
+})
+
+describe('ffmpeg progress', () => {
+  it('reads the last progress line', () => {
+    const out = 'frame=   10 fps=0.0 q=0.0 size=       0kB time=00:00:00.00 bitrate=N/A speed=   0x\r' +
+      'frame=  120 fps= 45 q=21.0 size=    1024kB time=00:00:03.90 bitrate=2150.3kbits/s speed=1.46x\r'
+    expect(parseProgress(out)).toEqual({ frames: 120, fps: 45, bytes: 1024 * 1024, kbps: 2150.3, speed: 1.46 })
+    expect(parseProgress('frame=5 fps=12 size=2MiB bitrate=1.0kbits/s speed=0.5x')?.bytes).toBe(2 * 1024 * 1024)
+    expect(parseProgress('Input #0, rawvideo')).toBeNull()
+  })
 })

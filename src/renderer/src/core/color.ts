@@ -50,3 +50,35 @@ export function mixColors(a: string, b: string, amount: number): string {
   const x = parseHex(a), y = parseHex(b)
   return toHex(x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t)
 }
+
+/** Hue in degrees 0..360, saturation and value 0..1. */
+export function hexToHsv(c: string): [number, number, number] {
+  const [r, g, b] = parseHex(c).map((v) => v / 255)
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min
+  let h = 0
+  if (d > 0) {
+    if (max === r) h = ((g - b) / d) % 6
+    else if (max === g) h = (b - r) / d + 2
+    else h = (r - g) / d + 4
+    h *= 60
+    if (h < 0) h += 360
+  }
+  return [h, max === 0 ? 0 : d / max, max]
+}
+
+export function hsvToHex(h: number, s: number, v: number): string {
+  s = clamp01(s)
+  v = clamp01(v)
+  const f = (n: number): number => {
+    const k = (n + (((h % 360) + 360) % 360) / 60) % 6
+    return v - v * s * Math.max(0, Math.min(k, 4 - k, 1))
+  }
+  return toHex(f(5) * 255, f(3) * 255, f(1) * 255)
+}
+
+/** A #rrggbb from what someone typed (#abc, abc, ABCDEF…), or null if it isn't a color. */
+export function normalizeHex(text: string): string | null {
+  let h = text.trim().replace(/^#/, '')
+  if (/^[0-9a-f]{3}$/i.test(h)) h = h.split('').map((x) => x + x).join('')
+  return /^[0-9a-f]{6}$/i.test(h) ? `#${h.toLowerCase()}` : null
+}

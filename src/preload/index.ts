@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Settings, SettingsPatch } from '../shared/settings'
-import type { RecoveryMeta, UpdateState } from '../shared/ipc'
+import type { ExportStats, RecoveryMeta, UpdateState } from '../shared/ipc'
 
 const listen = <T>(channel: string, cb: (v: T) => void): (() => void) => {
   const h = (_: unknown, v: T): void => cb(v)
@@ -23,8 +23,11 @@ const api = {
   }): Promise<void> => ipcRenderer.invoke('export:start', o),
   importAudio: (): Promise<{ name: string; dataUrl: string }[]> => ipcRenderer.invoke('audio:import'),
   importFont: (): Promise<{ name: string; dataUrl: string } | null> => ipcRenderer.invoke('font:import'),
+  exportStats: (): Promise<ExportStats> => ipcRenderer.invoke('export:stats'),
+  fetchImage: (url: string): Promise<{ name: string; dataUrl: string } | null> => ipcRenderer.invoke('net:fetchImage', url),
+  clipboardWriteText: (text: string): Promise<void> => ipcRenderer.invoke('clipboard:writeText', text),
   exportFrame: (frame: Uint8Array): Promise<void> => ipcRenderer.invoke('export:frame', frame),
-  exportFinish: (): Promise<void> => ipcRenderer.invoke('export:finish'),
+  exportFinish: (): Promise<number> => ipcRenderer.invoke('export:finish'),
   exportCancel: (): Promise<void> => ipcRenderer.invoke('export:cancel'),
   showItem: (p: string): Promise<void> => ipcRenderer.invoke('shell:showItem', p),
   openScripting: (): Promise<void> => ipcRenderer.invoke('scripting:open'),

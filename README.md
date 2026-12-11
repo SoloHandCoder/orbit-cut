@@ -30,6 +30,24 @@ Scene on the left, 3D view in the middle, properties on the right, timeline and 
 Import PNG, JPG, WebP, GIF or SVG with the button, Ctrl+I, or by dragging onto the window. Each one
 becomes a textured panel at its real aspect ratio.
 
+### Project files and pasting pictures
+**Project files** (next to Scripting in the toolbar, or Ctrl+L) lists every picture, sound and font in the
+project, with where each one is used. Import into it, drag a file into the scene or onto a shape, rename it,
+or delete it (it tells you what goes with it first).
+
+**Paste pictures straight in:** copy a picture in your browser (right-click, Copy image) and press Ctrl+V in
+Orbit Cut. With Project files open it's just added to the list; otherwise it also lands in the scene as a
+panel. A copied picture link works too: Orbit Cut downloads it.
+
+<img src="docs/media/project-files.png" alt="Project files panel with pictures, a sound and where each is used">
+
+### Textures
+Put any picture on a shape: select it and use **Add a texture…** in Properties, or drag a picture from
+Project files onto the shape (in the view or the scene list). **Tiles** repeats the picture across the
+surface, and the shape's color becomes a tint over it.
+
+<img src="docs/media/textures.png" alt="A crate, a planet and a ring with pictures on them, and the Texture controls">
+
 ### Shapes and finishes
 13 shapes from the **Shapes** menu or a right-click: box, sphere, plane, cylinder, cone, pyramid, torus,
 ring, disc, capsule, gem, star and heart. Give any of them a finish: matte, glossy, metal, glow (ignores
@@ -104,7 +122,7 @@ work on any object, and you can have as many as you like.
 - **Events**: *On start*, *Every frame*, *Every few seconds*, *At time*, *When it becomes true* and
   *When I get a message*.
 - **Flow**: *If*, *Repeat*, *Wait* (later blocks run after a pause) and *Send message*.
-- **Objects**: show, hide or switch on and off, set color, set text, *Move to* / *Move by*, *Turn to* /
+- **Objects**: show, hide or switch on and off, set color, set text, *Set texture* (any picture from Project files, with tiles), *Move to* / *Move by*, *Turn to* /
   *Turn by*, *Set size* / *Change size*, set or change any property, start or stop a motion (spin,
   float, pulse…), *Clone* (up to 200 copies, each moved or changed on its own), delete a copy, reset.
 - **Reading the scene**: the position, rotation, size, color, text and visibility of any object, the
@@ -136,6 +154,10 @@ always match. Projects from older versions open with their scripts turned into n
 16:9, 9:16 or 1:1 at 720p, 1080p or 4K, and 24, 30 or 60 fps. Every frame is rendered in full and
 encoded with H.264 by a bundled ffmpeg, so the video never stutters, and the audio is mixed in as AAC.
 
+While it runs you see the time left, how fast frames render and encode, the file size so far, and how much
+CPU and memory Orbit Cut and the whole computer are using, plus which graphics card renders. A summary
+follows at the end.
+
 <img src="docs/media/export.png" alt="Export dialog">
 
 ### Start screen
@@ -157,6 +179,12 @@ Open with the gear in the toolbar or Ctrl+,.
 
 <img src="docs/media/settings.png" alt="Settings window on the Updates page">
 
+### Color picker
+Every color in the app opens the same picker: a shade square, a hue bar, a hex box, an eyedropper for
+picking from anywhere on screen, a palette and your recent colors. A whole visit to the picker undoes in one step.
+
+<img src="docs/media/color-picker.png" alt="The color picker open on a shape's tint">
+
 ### Also
 - Projects save as `.orbit` files with images, fonts and audio embedded.
 - Undo and redo for everything.
@@ -177,7 +205,8 @@ Open with the gear in the toolbar or Ctrl+,.
 | , / . | Previous / next keyframe |
 | F | Focus the view on the selection |
 | F2 | Rename selected |
-| Ctrl+C / Ctrl+V | Copy / paste objects |
+| Ctrl+C / Ctrl+V | Copy / paste objects, or paste a copied picture |
+| Ctrl+L | Show Project files |
 | Right-click | Add menu, or the object's menu |
 | ? | Show all shortcuts |
 | Ctrl+, | Settings |
@@ -230,6 +259,12 @@ Scripting: named scripts, arrows, variables in inputs, clones and text (checks t
 
 ```bash
 node tests/e2e/scripting.mjs ./out-e2e-scripting
+```
+
+Project files, pasting pictures, textures (also from scripts), the color picker and export details:
+
+```bash
+node tests/e2e/files.mjs ./out-e2e-files
 ```
 
 Regenerate the screenshots and GIFs in `docs/media` (needs a build first):

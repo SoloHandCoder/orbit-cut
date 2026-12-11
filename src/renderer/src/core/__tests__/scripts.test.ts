@@ -460,3 +460,21 @@ describe('copying an object copies its scripts', () => {
     expect(spin.nodes.find((n) => n.type === 'startMotion')!.data.obj).toBe('oa')
   })
 })
+
+describe('Set texture', () => {
+  it('puts a picture on an object at a time, takes it off, and copies it to clones', () => {
+    const input = scene(
+      [N('st', 'atTime', { time: 1 }), N('tx', 'setTexture', { obj: 'box', image: 'img1', tiles: 3 }),
+        N('st2', 'atTime', { time: 2 }), N('off', 'setTexture', { obj: 'box', image: '' }),
+        N('cl', 'clone', { obj: 'box' })],
+      [A('st', 'tx'), A('tx', 'cl'), A('st2', 'off')]
+    )
+    expect(at(input, 'box', 0.5).texture).toBeUndefined()
+    const r = at(input, 'box', 1.5)
+    expect(r.texture).toBe('img1')
+    expect(r.textureTiles).toBe(3)
+    expect(at(input, 'box~1', 1.5).texture).toBe('img1')
+    expect(at(input, 'box', 2.5).texture).toBe('')
+    expect(NODE_SPECS.setTexture.flowIn).toBe(true)
+  })
+})

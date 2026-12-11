@@ -44,6 +44,9 @@ export interface ObjState {
   visible?: boolean
   color?: string
   text?: string
+  /** An image id, or '' for no texture. */
+  texture?: string
+  textureTiles?: number
 }
 
 export interface SimState {
@@ -127,6 +130,10 @@ export function resolveObject(obj: Pick<SimObject, 'visible' | 'base' | 'tracks'
     if (st.visible !== undefined) r.visible = st.visible
     if (st.color) r.color = st.color
     if (st.text !== undefined) r.text = st.text
+    if (st.texture !== undefined) {
+      r.texture = st.texture
+      r.textureTiles = st.textureTiles ?? 1
+    }
   }
   if (isCloneId(id) && !(id in state.clones)) r.visible = false
   return r
@@ -290,6 +297,13 @@ function step(p: Prepared, state: SimState, tick: number): void {
       case 'setColor':
         if (exists(target)) objState(target).color = toColor(arg('color'), '#ffffff')
         break
+      case 'setTexture':
+        if (exists(target)) {
+          const os = objState(target)
+          os.texture = String(arg('image') ?? '')
+          os.textureTiles = Math.max(0.01, num('tiles') || 1)
+        }
+        break
       case 'setText':
         if (exists(target)) objState(target).text = toText(arg('text'), world.name)
         break
@@ -335,6 +349,10 @@ function step(p: Prepared, state: SimState, tick: number): void {
         st.visible = now.visible
         if (from?.color) st.color = from.color
         if (from?.text !== undefined) st.text = from.text
+        if (from?.texture !== undefined) {
+          st.texture = from.texture
+          st.textureTiles = from.textureTiles
+        }
         state.obj[id] = st
         state.clones[id] = root
         state.ever.push({ id, of: root })

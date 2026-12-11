@@ -1,6 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
-import { mkdtemp, readFile, rename, rm, writeFile } from 'fs/promises'
-import { tmpdir } from 'os'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, screen, shell } from 'electron'
+import { mkdtemp, readFile, rename, rm, stat, writeFile } from 'fs/promises'
+import { cpus, freemem, tmpdir, totalmem } from 'os'
 import { readFileSync } from 'fs'
 import { basename, extname, join } from 'path'
 import { audibleClips, buildAudioFilter, type MixInput } from '../renderer/src/core/audioMix'
@@ -258,12 +258,48 @@ ipcMain.handle('export:start', async (_e, o: { path: string; width: number; heig
     }
   }
   encoder = new Encoder({ ...o, audio })
+  exportPath = o.path
+  systemCpu()
 })
+/** Whole-computer CPU use since the last call, 0..1. */
+let lastCpu = cpus().map((c) => c.times)
+function systemCpu(): number {
+  const now = cpus().map((c) => c.times)
+  let busy = 0, all = 0
+  now.forEach((t, i) => {
+    const p = lastCpu[i] ?? t
+    const total = t.user + t.nice + t.sys + t.idle + t.irq - (p.user + p.nice + p.sys + p.idle + p.irq)
+    all += total
+    busy += total - (t.idle - p.idle)
+  })
+  lastCpu = now
+  return all > 0 ? Math.min(1, Math.max(0, busy / all)) : 0
+}
+let exportPath: string | null = null
+ipcMain.handle('export:stats', async () => {
+  const metrics = app.getAppMetrics()
+  // Chromium reports CPU per process with 100 = one core fully busy.
+  const appCpu = metrics.reduce((n, m) => n + (m.cpu?.percentCPUUsage ?? 0), 0) / 100 / Math.max(1, cpus().length)
+  const appMemory = metrics.reduce((n, m) => n + (m.memory?.workingSetSize ?? 0), 0) * 1024
+  let fileBytes = 0
+  if (exportPath) fileBytes = await stat(exportPath).then((x) => x.size, () => 0)
+  return {
+    cpu: systemCpu(),
+    cores: cpus().length,
+    appCpu: Math.min(1, appCpu),
+    appMemory,
+    memUsed: totalmem() - freemem(),
+    memTotal: totalmem(),
+    encoder: encoder?.progress ?? null,
+    fileBytes
+  }
+})
+
 ipcMain.handle('export:frame', async (_e, frame: Uint8Array) => {
   if (!encoder) throw new Error('Export not started')
   await encoder.write(frame)
 })
-ipcMain.handle('export:finish', async () => {
+ipcMain.handle('export:finish', async (): Promise<number> => {
   const e = encoder
   encoder = null
   try {
@@ -271,12 +307,32 @@ ipcMain.handle('export:finish', async () => {
   } finally {
     await cleanupExportTmp()
   }
+  // The finished file's real size: the MP4 index is only written when ffmpeg closes it.
+  return exportPath ? stat(exportPath).then((x) => x.size, () => 0) : 0
 })
 ipcMain.handle('export:cancel', async () => {
   encoder?.cancel()
   encoder = null
   setTimeout(() => cleanupExportTmp(), 800)
 })
+
+/** Downloads a picture from a link someone copied, so it can be pasted without saving it first. */
+ipcMain.handle('net:fetchImage', async (_e, url: string): Promise<{ name: string; dataUrl: string } | null> => {
+  if (!/^https?:\/\/\S+$/i.test(url)) return null
+  try {
+    const res = await net.fetch(url)
+    const type = (res.headers.get('content-type') ?? '').split(';')[0].trim()
+    if (!res.ok || !type.startsWith('image/')) return null
+    const buf = Buffer.from(await res.arrayBuffer())
+    if (buf.length > 60 * 1024 * 1024) return null
+    const file = decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '').replace(/\.[a-z0-9]+$/i, '')
+    return { name: file.slice(0, 60) || 'Pasted picture', dataUrl: `data:${type};base64,${buf.toString('base64')}` }
+  } catch {
+    return null
+  }
+})
+/** Copying an object in Orbit Cut replaces what's on the system clipboard, so Ctrl+V pastes the object, not an old picture. */
+ipcMain.handle('clipboard:writeText', (_e, text: string) => clipboard.writeText(text))
 
 ipcMain.handle('audio:import', async () => {
   const r = await dialog.showOpenDialog(win!, {

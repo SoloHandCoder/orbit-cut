@@ -15,7 +15,7 @@ export interface Row {
   id: string
   label: string
   type?: PortType
-  field?: 'var' | 'prop' | 'select' | 'number' | 'text'
+  field?: 'var' | 'prop' | 'select' | 'number' | 'text' | 'image'
   options?: [string, string][]
   def?: number | string
   unit?: string
@@ -86,6 +86,8 @@ export const NODE_SPECS: Record<GNodeType, NodeSpec> = {
     [OBJ, { id: 'mode', label: 'Do', field: 'select', options: [['hide', 'Hide'], ['show', 'Show'], ['toggle', 'Switch']], def: 'hide' }]),
   showIf: act('object', 'Show if', 'Shows the object when the check is true, hides it when false', [OBJ, { id: 'show', label: 'Show', type: 'bool', def: 1 }]),
   setColor: act('object', 'Set color', 'Colors an object (tints pictures and text)', [OBJ, { id: 'color', label: 'Color', type: 'color', def: '#ff5fa2' }]),
+  setTexture: act('object', 'Set texture', 'Wraps a picture from Project files around a shape, or swaps an image panel\'s picture. "No texture" takes it off',
+    [OBJ, { id: 'image', label: 'Picture', field: 'image', def: '' }, n('tiles', 'Tiles', 1, '×')]),
   setText: act('object', 'Set text', 'Changes what a text object says. Numbers and other values are written out', [OBJ, { id: 'text', label: 'Text', type: 'any', def: 'Hello' }]),
   moveTo: act('object', 'Move to', 'Puts an object at a position', [OBJ, { id: 'to', label: 'Position', type: 'vector', def: '0,0,0' }]),
   moveBy: act('object', 'Move by', 'Moves an object by an amount. Per second moves it smoothly when run every frame',
@@ -177,7 +179,7 @@ export const NODE_SPECS: Record<GNodeType, NodeSpec> = {
 export const NODE_GROUPS: { title: string; types: GNodeType[] }[] = [
   { title: 'Events', types: ['onStart', 'everyFrame', 'everySeconds', 'atTime', 'whenTrue', 'onMessage'] },
   { title: 'Flow', types: ['wait', 'ifGate', 'repeat', 'broadcast'] },
-  { title: 'Move and change objects', types: ['moveTo', 'moveBy', 'turnTo', 'turnBy', 'setSize', 'changeSize', 'setVisible', 'showIf', 'setColor', 'setText', 'startMotion', 'stopMotion', 'setProp', 'changeProp', 'offsetProp', 'resetObject'] },
+  { title: 'Move and change objects', types: ['moveTo', 'moveBy', 'turnTo', 'turnBy', 'setSize', 'changeSize', 'setVisible', 'showIf', 'setColor', 'setTexture', 'setText', 'startMotion', 'stopMotion', 'setProp', 'changeProp', 'offsetProp', 'resetObject'] },
   { title: 'Clones', types: ['clone', 'deleteClone', 'lastClone'] },
   { title: 'Variables', types: ['getVar', 'setVar', 'changeVar', 'toggleVar', 'shiftColor'] },
   { title: 'Objects', types: ['objectRef', 'positionOf', 'rotationOf', 'sizeOf', 'propertyOf', 'colorOf', 'textOf', 'isVisible'] },

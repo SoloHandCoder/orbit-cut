@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useStore } from '../store'
 import { evaluateObject } from '../core/evaluate'
 import { TIME_EPS } from '../core/tracks'
@@ -10,6 +11,7 @@ import { TransitionsPanel } from './TransitionsPanel'
 import { BehaviorsPanel } from './BehaviorsPanel'
 import { TextControls } from './TextControls'
 import { Icon, KIND_ICON } from './icons'
+import { ColorField } from './ColorField'
 
 const GROUPS: { title: string; props: AnimProp[]; step: number; camera?: boolean; object?: boolean; text?: boolean }[] = [
   { title: 'Text reveal', props: ['reveal'], step: 0.02, object: true, text: true },
@@ -90,10 +92,11 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
       )}
       {!isCam && obj.kind !== 'image' && obj.kind !== 'text' && (
         <div className="prop-group">
-          <label>Color</label>
-          <input type="color" value={obj.color} onChange={(e) => updateObject(obj.id, (o) => ({ ...o, color: e.target.value }), false)} />
+          <label>{obj.textureId ? 'Tint' : 'Color'}</label>
+          <ColorField label={obj.textureId ? 'Tint' : 'Color'} showHex value={obj.color} onBegin={beginEdit} onChange={(c) => updateObject(obj.id, (o) => ({ ...o, color: c }), false)} />
         </div>
       )}
+      {isShape(obj.kind) && <TextureControls obj={obj} />}
       {isShape(obj.kind) && (
         <div className="prop-group">
           <label>Finish</label>
@@ -130,7 +133,7 @@ function BackgroundControls(): JSX.Element {
     <div className="prop-group bg-controls">
       <label>Background</label>
       <div className="bg-row">
-        <input type="color" aria-label="Background color" title="Background color" value={bg} onChange={(e) => edit((x) => ({ ...x, background: e.target.value }), false)} />
+        <ColorField label="Background color" value={bg} onBegin={beginEdit} onChange={(c) => edit((x) => ({ ...x, background: c }), false)} />
         <span className="muted">{asset ? 'Color around the picture' : 'Color'}</span>
       </div>
       {asset ? (
@@ -228,4 +231,63 @@ function ObjectInspector({ obj }: { obj: SceneObject }): JSX.Element {
 export function Inspector(): JSX.Element {
   const obj = useStore((s) => s.project.objects.find((o) => o.id === s.selectedId))
   return <aside className="panel inspector">{obj ? <ObjectInspector obj={obj} /> : <ProjectSettings />}</aside>
+}
+
+/** A picture from Project files wrapped around a shape, and how often it repeats. */
+function TextureControls({ obj }: { obj: SceneObject }): JSX.Element {
+  const images = useStore((s) => s.project.images)
+  const { setTexture, updateObject, beginEdit, addToLibrary, set } = useStore.getState()
+  const [choosing, setChoosing] = useState(false)
+  const tex = obj.textureId ? images[obj.textureId] : undefined
+  const list = Object.values(images)
+  const importOne = async (): Promise<void> => {
+    const files = await window.api.importImages()
+    if (!files.length) return
+    const [id] = await addToLibrary('image', files)
+    if (id) setTexture(obj.id, id)
+    setChoosing(false)
+  }
+  return (
+    <div className="prop-group tex-controls">
+      <label>Texture</label>
+      {tex ? (
+        <div className="tex-current">
+          <img src={tex.dataUrl} alt="" />
+          <span className="tex-name" title={tex.name}>{tex.name}</span>
+          <button className="tb-btn small" onClick={() => setChoosing((c) => !c)} aria-expanded={choosing}>Change</button>
+          <button className="icon-btn small" title="Take the texture off" aria-label="Remove texture" onClick={() => setTexture(obj.id, null)}><Icon name="close" size={12} /></button>
+        </div>
+      ) : (
+        <button className="tb-btn tex-add" onClick={() => setChoosing((c) => !c)} aria-expanded={choosing}><Icon name="texture" size={14} /> Add a texture…</button>
+      )}
+      {choosing && (
+        <div className="tex-pick" role="listbox" aria-label="Pictures in Project files">
+          {list.map((img) => (
+            <button
+              key={img.id}
+              role="option"
+              aria-selected={img.id === obj.textureId}
+              className={img.id === obj.textureId ? 'on' : ''}
+              title={img.name}
+              onClick={() => {
+                setTexture(obj.id, img.id)
+                setChoosing(false)
+              }}
+            >
+              <img src={img.dataUrl} alt={img.name} />
+            </button>
+          ))}
+          <button className="tex-import" onClick={importOne} title="Import a picture into Project files and use it"><Icon name="plus" size={16} /><span>Import…</span></button>
+        </div>
+      )}
+      {choosing && list.length === 0 && <p className="hint">No pictures in Project files yet. Import one, or paste one with Ctrl+V.</p>}
+      {tex && (
+        <div className="tex-tiles">
+          <span className="muted">Tiles</span>
+          <NumberField value={obj.textureTiles ?? 1} step={0.25} digits={2} min={0.1} max={50} onBegin={beginEdit} onChange={(v, f) => updateObject(obj.id, (o) => ({ ...o, textureTiles: v }), f)} />
+          <button className="link-btn" onClick={() => set({ leftPanel: 'files' })}>Project files</button>
+        </div>
+      )}
+    </div>
+  )
 }

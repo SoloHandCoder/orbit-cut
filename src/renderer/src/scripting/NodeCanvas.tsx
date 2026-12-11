@@ -11,6 +11,7 @@ import {
 import { uid } from '../core/ids'
 import type { GNode, GNodeType, NodeGraph, Variable, VarType } from '../core/types'
 import { Icon } from '../ui/icons'
+import { ColorField } from '../ui/ColorField'
 import { Menu, type MenuItem } from '../ui/Menu'
 import { BlockSearch, type WireEnd } from './BlockSearch'
 
@@ -26,6 +27,7 @@ interface Ctx {
   values: Record<string, Val>
   variables: Variable[]
   objects: CanvasObject[]
+  images: CanvasObject[]
   update: (id: string, patch: Record<string, number | string | null>) => void
   newVariable: (type: VarType) => string
   openMenu: (x: number, y: number, items: MenuItem[]) => void
@@ -109,7 +111,7 @@ function ValueField({ g, row, type }: { g: GNode; row: Row; type: PortType }): J
         </select>
       )
     case 'color':
-      return <input type="color" aria-label={row.label} value={/^#[0-9a-f]{6}$/i.test(String(raw)) ? String(raw) : '#ffffff'} onChange={(e) => set(e.target.value)} />
+      return <ColorField label={row.label} value={/^#[0-9a-f]{6}$/i.test(String(raw)) ? String(raw) : '#ffffff'} onChange={(c, final) => final && set(c)} />
     case 'vector': {
       const v = toVec(raw as Val)
       return (
@@ -157,6 +159,15 @@ function ChoiceField({ g, row }: { g: GNode; row: Row }): JSX.Element {
   const spec = NODE_SPECS[g.type]
   const v = g.data[row.id] ?? row.def ?? ''
   const set = (x: number | string): void => ctx.update(g.id, { [row.id]: x })
+  if (row.field === 'image') {
+    const ok = ctx.images.some((x) => x.id === v)
+    return (
+      <select aria-label={row.label} value={ok ? String(v) : ''} onChange={(e) => set(e.target.value)} title="Pictures from Project files">
+        <option value="">No texture</option>
+        {ctx.images.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </select>
+    )
+  }
   if (row.field === 'var') {
     const types = spec.varTypes ?? (['number', 'bool', 'color', 'text', 'vector', 'object'] as VarType[])
     const list = ctx.variables.filter((x) => types.includes(x.type))
@@ -340,7 +351,7 @@ const nodeTypes = { g: GraphNode }
 
 export interface NodeCanvasHandle { addAtCenter: (t: GNodeType, data?: Record<string, number | string>) => void }
 
-export function NodeCanvas({ graphKey, graph, values, onChange, onReady, variables, objects, newVariable }: {
+export function NodeCanvas({ graphKey, graph, values, onChange, onReady, variables, objects, images = [], newVariable }: {
   /** Changes when another script is shown (to fit the view). */
   graphKey: string
   graph: NodeGraph
@@ -349,6 +360,7 @@ export function NodeCanvas({ graphKey, graph, values, onChange, onReady, variabl
   onReady?: (h: NodeCanvasHandle) => void
   variables: Variable[]
   objects: CanvasObject[]
+  images?: CanvasObject[]
   newVariable: (type: VarType) => string
 }): JSX.Element {
   const rf = useReactFlow()
@@ -536,7 +548,7 @@ export function NodeCanvas({ graphKey, graph, values, onChange, onReady, variabl
   }, [])
 
   return (
-    <GraphCtx.Provider value={{ graph, values, update, variables, objects, newVariable, openMenu }}>
+    <GraphCtx.Provider value={{ graph, values, update, variables, objects, images, newVariable, openMenu }}>
       <div
         onPointerMove={(e) => (mouse.current = { x: e.clientX, y: e.clientY })}
         className="canvas"
@@ -598,7 +610,7 @@ export function NodeCanvas({ graphKey, graph, values, onChange, onReady, variabl
           <Background gap={24} size={1.2} color="#2c2d35" />
           {graph.nodes.length > 0 && (
             <Panel position="top-left" className="canvas-tools">
-              <button className="icon-btn" title="Fit all blocks in view" onClick={() => rf.fitView({ maxZoom: 1, minZoom: 0.4, padding: '12%', duration: 200 })}>
+              <button className="icon-btn" title="Fit all blocks in view" onClick={() => rf.fitView({ maxZoom: 1.25, minZoom: 0.4, padding: '12%', duration: 200 })}>
                 <Icon name="target" size={14} />
                 <span>Fit all</span>
               </button>

@@ -189,6 +189,7 @@ export function ScriptingApp(): JSX.Element {
                 onReady={(h) => (canvas.current = h)}
                 variables={s.variables}
                 objects={objects}
+                images={s.images}
                 newVariable={newVariable}
               />
               {script.nodes.length === 0 && (

@@ -4,6 +4,7 @@ import { uid } from '../core/ids'
 import { toVec, type Val } from '../core/graph'
 import type { Variable, VarType } from '../core/types'
 import { Icon } from '../ui/icons'
+import { ColorField } from '../ui/ColorField'
 import { LiveValue, VAR_DRAG, VAR_ICON, type CanvasObject } from './NodeCanvas'
 
 const BASE_NAME: Record<VarType, string> = { number: 'Count', bool: 'Switch', color: 'Color', text: 'Label', vector: 'Spot', object: 'Target' }
@@ -67,7 +68,7 @@ function StartValue({ v, objects, change }: { v: Variable; objects: CanvasObject
         </select>
       )
     case 'color':
-      return <input type="color" aria-label={`${v.name} start value`} value={String(v.initial)} onChange={(e) => change(e.target.value)} />
+      return <ColorField label={`${v.name} start value`} value={String(v.initial)} onChange={(c, final) => final && change(c)} />
     case 'text':
       return <input type="text" aria-label={`${v.name} start value`} placeholder="(empty)" value={String(v.initial)} onKeyDown={stop} onChange={(e) => change(e.target.value)} />
     case 'vector': {

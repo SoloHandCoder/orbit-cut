@@ -3,11 +3,11 @@ import * as THREE from 'three'
 import { useStore } from '../store'
 import { evaluateObject } from '../core/evaluate'
 import { clonesUpTo } from '../core/sim'
-import { isShape, type SceneObject } from '../core/types'
+import { isShape, type Resolved, type SceneObject } from '../core/types'
 import { DOUBLE_SIDED, shapeGeometry, starfieldGeometry } from './shapes'
 import { applyToCamera, applyToMesh } from './applyTransform'
 import { appliers } from './registry'
-import { getTexture } from './textures'
+import { getTexture, getTiledTexture } from './textures'
 import { drawText, ensureFont, fontFamily, layoutText, worldSize, type TextLayout } from './textCanvas'
 import { revealCount } from '../core/text'
 
@@ -38,6 +38,25 @@ const noRaycast = (): void => {}
 /** Last color applied to each material, so it is only set when it changes. */
 const scriptColor = new WeakMap<THREE.Material, string>()
 
+/**
+ * The picture on a shape (its texture) or on an image panel. A script's Set texture overrides it;
+ * an empty id takes the texture off (an image panel then keeps its own picture).
+ */
+function applyTexture(m: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial, obj: SceneObject, r: Resolved): void {
+  const images = useStore.getState().project.images
+  const scripted = r.texture !== undefined
+  const own = obj.kind === 'image' ? obj.imageId : obj.textureId
+  let id = scripted ? r.texture : own
+  if (obj.kind === 'image' && !id) id = own
+  const tiles = scripted ? r.textureTiles ?? 1 : obj.textureTiles ?? 1
+  const img = id ? images[id] : undefined
+  const map = !img ? null : obj.kind === 'image' ? getTexture(img.id, img.dataUrl) : getTiledTexture(img.id, img.dataUrl, tiles)
+  if (m.map !== map) {
+    m.map = map
+    m.needsUpdate = true
+  }
+}
+
 /** `cloneId` draws a copy made by a script, posed from that copy's own script state. */
 function ObjectMesh({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): JSX.Element {
   const id = cloneId ?? obj.id
@@ -66,6 +85,7 @@ function ObjectMesh({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): J
           m.color.set(want)
           scriptColor.set(m, want)
         }
+        if (obj.kind !== 'particles') applyTexture(m, obj, r)
       }
     })
     appliers.get(id)!(useStore.getState().time)
@@ -291,6 +311,11 @@ function useClones(): { id: string; of: string }[] {
 
 export function SceneObjects({ showHelpers }: { showHelpers: boolean }): JSX.Element {
   const objects = useStore((s) => s.project.objects)
+  const images = useStore((s) => s.project.images)
+  // Load every picture up front, so a script can switch textures without a blank frame (also in exports).
+  useEffect(() => {
+    for (const img of Object.values(images)) getTexture(img.id, img.dataUrl)
+  }, [images])
   const cameraId = useStore((s) => s.project.cameraId)
   const clones = useClones()
   const byId = new Map(objects.map((o) => [o.id, o]))

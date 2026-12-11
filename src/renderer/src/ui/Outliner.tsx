@@ -4,6 +4,8 @@ import { useStore } from '../store'
 import { Icon, KIND_ICON } from './icons'
 import { Menu, type MenuItem } from './Menu'
 import { objectMenu, sceneMenu } from './sceneMenus'
+import { ASSET_DRAG } from './files'
+import { isShape } from '../core/types'
 
 const DRAG_TYPE = 'application/x-orbit-object'
 
@@ -40,7 +42,7 @@ export function Outliner(): JSX.Element {
   const set = useStore((s) => s.set)
   const updateObject = useStore((s) => s.updateObject)
   const reorder = useStore((s) => s.reorderObject)
-  const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null)
+  const [dropAt, setDropAt] = useState<{ id: string; after: boolean; onto?: boolean } | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
 
   const finishRename = (id: string, v: string | null): void => {
@@ -59,14 +61,14 @@ export function Outliner(): JSX.Element {
     >
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       <div className="panel-head">
-        <h2>Scene</h2>
+        <LeftTabs />
         <span className="muted">{objects.length}</span>
       </div>
       <ul onDragLeave={(e) => e.currentTarget === e.target && setDropAt(null)}>
         {objects.map((o) => {
           const animated = Object.keys(o.tracks).length > 0
           const scripted = scriptedIds.has(o.id)
-          const cls = [o.id === selectedId && 'sel', !o.visible && 'hidden', dropAt?.id === o.id && (dropAt.after ? 'drop-after' : 'drop-before')].filter(Boolean).join(' ')
+          const cls = [o.id === selectedId && 'sel', !o.visible && 'hidden', dropAt?.id === o.id && (dropAt.onto ? 'drop-onto' : dropAt.after ? 'drop-after' : 'drop-before')].filter(Boolean).join(' ')
           return (
             <li
               key={o.id}
@@ -86,6 +88,14 @@ export function Outliner(): JSX.Element {
                 e.dataTransfer.effectAllowed = 'move'
               }}
               onDragOver={(e) => {
+                if (e.dataTransfer.types.includes(ASSET_DRAG) && (isShape(o.kind) || o.kind === 'image')) {
+                  // A picture from Project files: texture for a shape, new picture for a panel.
+                  e.preventDefault()
+                  e.stopPropagation()
+                  e.dataTransfer.dropEffect = 'copy'
+                  setDropAt({ id: o.id, after: false, onto: true })
+                  return
+                }
                 if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
                 e.preventDefault()
                 e.stopPropagation()
@@ -93,6 +103,18 @@ export function Outliner(): JSX.Element {
                 setDropAt({ id: o.id, after: e.clientY > r.top + r.height / 2 })
               }}
               onDrop={(e) => {
+                const asset = e.dataTransfer.getData(ASSET_DRAG)
+                if (asset) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setDropAt(null)
+                  const a = JSON.parse(asset) as { kind: string; id: string }
+                  if (a.kind !== 'image') return
+                  set({ selectedId: o.id })
+                  if (o.kind === 'image') updateObject(o.id, (x) => ({ ...x, imageId: a.id }))
+                  else useStore.getState().setTexture(o.id, a.id)
+                  return
+                }
                 const id = e.dataTransfer.getData(DRAG_TYPE)
                 if (!id) return
                 e.preventDefault()
@@ -106,6 +128,11 @@ export function Outliner(): JSX.Element {
             >
               {o.kind === 'image' && o.imageId && images[o.imageId] ? (
                 <img className="thumb" src={images[o.imageId].dataUrl} alt="" />
+              ) : o.textureId && images[o.textureId] ? (
+                <span className="thumb textured" title={`Texture: ${images[o.textureId].name}`}>
+                  <img src={images[o.textureId].dataUrl} alt="" />
+                  <Icon name={KIND_ICON[o.kind]} size={11} />
+                </span>
               ) : (
                 <span className="thumb icon"><Icon name={KIND_ICON[o.kind]} /></span>
               )}
@@ -137,5 +164,27 @@ export function Outliner(): JSX.Element {
         </div>
       )}
     </aside>
+  )
+}
+
+/** Switches the left column between the scene list and Project files. */
+export function LeftTabs(): JSX.Element {
+  const left = useStore((s) => s.leftPanel)
+  const set = useStore((s) => s.set)
+  return (
+    <div className="left-tabs" role="tablist" aria-label="Left panel">
+      <button
+        role="tab"
+        aria-selected={left === 'scene'}
+        className={left === 'scene' ? 'on' : ''}
+        onClick={() => set({ leftPanel: 'scene' })}
+        // Dragging a picture from Project files over this tab opens the scene list, to drop it on a shape.
+        onDragEnter={(e) => e.dataTransfer.types.includes(ASSET_DRAG) && set({ leftPanel: 'scene' })}
+        title="Scene list. Drag a picture from Project files here, then onto a shape, to use it as a texture"
+      >
+        Scene
+      </button>
+      <button role="tab" aria-selected={left === 'files'} className={left === 'files' ? 'on' : ''} onClick={() => set({ leftPanel: 'files' })}>Project files</button>
+    </div>
   )
 }

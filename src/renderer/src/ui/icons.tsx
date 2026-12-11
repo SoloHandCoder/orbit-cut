@@ -181,7 +181,14 @@ const EXTRA: Record<string, string> = {
   clamp: 'M2.5 3v10M13.5 3v10M5 8h6',
   abs: 'M4 3v10M12 3v10M7 8h2',
   min: 'M3 10.5l5-5 5 5',
-  max: 'M3 5.5l5 5 5-5'
+  max: 'M3 5.5l5 5 5-5',
+  eyedropper: 'M10.3 2.7a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3l-1.6 1.6-3-3zM8.7 4.3l3 3-5.9 5.9-2.6.6.6-2.6z',
+  library: 'M2 4.5h4.5l1.5 1.5h6v7.5H2zM5 9h2.5v2.5H5zM9.5 9.5l1.5-1.5 1.5 1.5',
+  texture: 'M2.5 2.5h11v11h-11zM2.5 6.5h11M2.5 10.5h11M6.5 2.5v11M10.5 2.5v11',
+  setTexture: 'M2.5 2.5h11v11h-11zM2.5 6.5h11M2.5 10.5h11M6.5 2.5v11M10.5 2.5v11',
+  cpu: 'M4.5 4.5h7v7h-7zM6.5 6.5h3v3h-3zM6 2v2.5M10 2v2.5M6 11.5V14M10 11.5V14M2 6h2.5M2 10h2.5M11.5 6H14M11.5 10H14',
+  memory: 'M2 5h12v6H2zM4.5 5v6M7 5v6M9.5 5v6M12 5v6M3 11v2M13 11v2',
+  link: 'M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1'
 }
 const ALIAS: Record<string, string> = {
   moveBy: 'move', turnTo: 'rotate', turnBy: 'rotate', rotationOf: 'rotate', changeSize: 'scale', setColor: 'color', colorOf: 'color',

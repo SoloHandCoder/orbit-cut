@@ -101,7 +101,7 @@ export type GNodeType =
   // variable actions
   | 'setVar' | 'changeVar' | 'toggleVar' | 'shiftColor'
   // object actions
-  | 'setVisible' | 'showIf' | 'setColor' | 'setText' | 'moveTo' | 'moveBy' | 'turnTo' | 'turnBy'
+  | 'setVisible' | 'showIf' | 'setColor' | 'setText' | 'setTexture' | 'moveTo' | 'moveBy' | 'turnTo' | 'turnBy'
   | 'setSize' | 'changeSize' | 'setProp' | 'changeProp' | 'offsetProp' | 'startMotion' | 'stopMotion'
   | 'clone' | 'deleteClone' | 'resetObject'
   // values
@@ -129,12 +129,19 @@ export interface SceneObject {
   color: string
   /** Shapes only; matte when missing. */
   finish?: Finish
+  /** Shapes only: a picture from the project (an id in `images`) wrapped around the shape. */
+  textureId?: string
+  /** How many times the texture repeats across each face; 1 when missing. */
+  textureTiles?: number
   visible: boolean
   base: Record<AnimProp, number>
   tracks: Tracks
   /** Only in files from before 0.7: the object's own script. Turned into a project script on load. */
   graph?: NodeGraph
 }
+
+/** The three kinds of file kept in Project files. */
+export type AssetKind = 'image' | 'sound' | 'font'
 
 export interface ImageAsset { id: string; name: string; dataUrl: string; width: number; height: number }
 export interface FontAsset { id: string; name: string; dataUrl: string }
@@ -186,4 +193,11 @@ export interface Project {
 }
 
 /** `color` is set when a script colors the object, `text` when a script changes what a text says. */
-export type Resolved = Record<AnimProp, number> & { visible: boolean; color?: string; text?: string }
+export type Resolved = Record<AnimProp, number> & {
+  visible: boolean
+  color?: string
+  text?: string
+  /** Set when a script changes the texture: an image id, or '' for none. */
+  texture?: string
+  textureTiles?: number
+}
