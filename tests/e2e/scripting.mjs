@@ -177,6 +177,8 @@ await sw.waitForTimeout(300)
 const num = await lastNode('Color loop')
 await drag(handle(num.id, 'out'), handle(setc.id, 'run'))
 check(!(await scriptNamed('Color loop')).edges.some((e) => e.source === num.id), 'a number wire is refused by an arrow input')
+// The new block scrolls into view; fit everything so the Shift color block isn't behind a side panel.
+await sw.click('.canvas-tools >> text=Fit all')
 await drag(handle(num.id, 'out'), handle(shift.id, 'hue'))
 check((await scriptNamed('Color loop')).edges.some((e) => e.source === num.id && e.targetHandle === 'hue'), 'but goes into a number input')
 await sw.keyboard.press('Control+z')

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { timelineBeats } from '../core/beats'
 import { useSettings } from '../appSettings'
 import { useStore, type KeySel } from '../store'
 import { PROP_LABELS, type AnimProp, type SceneObject } from '../core/types'
@@ -69,12 +70,29 @@ export function Timeline(): JSX.Element {
     const r = lane.current!.getBoundingClientRect()
     return Math.max(0, Math.min(viewEnd, (clientX - r.left) / pps))
   }
-  const snap = (t: number): number => Math.round(t * project.fps) / project.fps
+  const snapFrame = (t: number): number => Math.round(t * project.fps) / project.fps
+  // Beats from the songs on the timeline: drawn on the ruler, and things snap to them (hold Alt to stop).
+  const beats = useMemo(() => timelineBeats(project.clips, project.sounds), [project.clips, project.sounds])
+  const nearBeat = (t: number, px = 7): number | null => {
+    let lo = 0, hi = beats.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (beats[mid] < t) lo = mid + 1
+      else hi = mid
+    }
+    let best: number | null = null
+    for (const i of [lo - 1, lo]) {
+      const b = beats[i]
+      if (b !== undefined && Math.abs(b - t) * pps < px && (best === null || Math.abs(b - t) < Math.abs(best - t))) best = b
+    }
+    return best
+  }
+  const snap = (t: number, free = false): number => (free ? t : nearBeat(t) ?? snapFrame(t))
 
   const scrub = (e: React.PointerEvent): void => {
     set({ playing: false })
-    setTime(snap(timeAt(e.clientX)))
-    const move = (m: PointerEvent): void => setTime(snap(timeAt(m.clientX)))
+    setTime(e.altKey ? snapFrame(timeAt(e.clientX)) : snap(timeAt(e.clientX)))
+    const move = (m: PointerEvent): void => setTime(m.altKey ? snapFrame(timeAt(m.clientX)) : snap(timeAt(m.clientX)))
     const up = (): void => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
@@ -96,7 +114,11 @@ export function Timeline(): JSX.Element {
       }
       let t = Math.max(0, Math.min(MAX_DURATION, t0 + (m.clientX - x0) / pps))
       // Snap to whole frames (setting; hold Alt to drag freely), and pull toward the playhead.
-      if (useSettings.getState().settings.keySnap && !m.altKey) t = snap(t)
+      if (!m.altKey) {
+        const b = nearBeat(t)
+        if (b !== null) t = b
+        else if (useSettings.getState().settings.keySnap) t = snapFrame(t)
+      }
       const head = useStore.getState().time
       if (!m.altKey && Math.abs(t - head) * pps < 6) t = head
       moveKey(sel, t)
@@ -171,6 +193,9 @@ export function Timeline(): JSX.Element {
                     {isMajor(t) && <span>{rulerLabel(t)}</span>}
                   </div>
                 ))}
+                {beats.length > 1 && (beats[1] - beats[0]) * pps >= 5 && beats.map((b, i) => (
+                  <div key={'b' + i} className={`beat-tick ${i % 4 === 0 ? 'down' : ''}`} style={{ left: b * pps }} />
+                ))}
                 <div
                   className="end-marker"
                   style={{ left: dur * pps }}
@@ -233,7 +258,7 @@ export function Timeline(): JSX.Element {
                 </div>
               )
             })}
-            <AudioLanes pps={pps} labelW={LABEL_W} width={width} snap={snap} />
+            <AudioLanes pps={pps} labelW={LABEL_W} width={width} snap={snapFrame} />
             <div className="past-end" style={{ left: LABEL_W + dur * pps }} aria-hidden />
             <div className="playhead" style={{ left: LABEL_W + time * pps }} />
           </div>

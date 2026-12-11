@@ -1,5 +1,12 @@
 import { resolveObject, simAt, type SimInput } from './sim'
-import type { Project, Resolved, SceneObject } from './types'
+import { timelineBeats } from './beats'
+import type { EffectProp, Project, Resolved, SceneObject } from './types'
+
+/** Allowed range of each camera effect. */
+export const EFFECT_RANGES: [EffectProp, number, number][] = [
+  ['bloom', 0, 3], ['exposure', -3, 3], ['contrast', -1, 1], ['saturation', -1, 1], ['warmth', -1, 1],
+  ['vignette', 0, 1], ['grain', 0, 1], ['fringe', 0, 1]
+]
 
 /**
  * An object at time t: keyframes, then what scripts did to it. Pass a clone's id as `id` (with the
@@ -10,6 +17,7 @@ export function evaluateObject(obj: SceneObject, t: number, id = obj.id): Resolv
   r.opacity = Math.min(1, Math.max(0, r.opacity))
   r.reveal = Math.min(1, Math.max(0, r.reveal))
   r.fov = Math.min(170, Math.max(1, r.fov))
+  for (const [p, lo, hi] of EFFECT_RANGES) r[p] = Math.min(hi, Math.max(lo, r[p]))
   return r
 }
 
@@ -25,6 +33,7 @@ export function simInputOf(project: Project): SimInput {
     objects: project.objects.map((o) => ({ id: o.id, name: o.name, visible: o.visible, color: o.color, text: o.text?.content, base: o.base, tracks: o.tracks })),
     scripts: project.scripts ?? [],
     variables: project.variables ?? [],
-    fps: project.fps
+    fps: project.fps,
+    beats: timelineBeats(project.clips, project.sounds)
   }
 }

@@ -47,7 +47,7 @@ export function BehaviorsPanel({ obj }: { obj: SceneObject }): JSX.Element {
             className="tile"
             title={RECIPES[k].help}
             onClick={() => {
-              const r = recipeScript(k, obj, uid)
+              const r = recipeScript(k, { ...obj, cameraId: useStore.getState().project.cameraId }, uid)
               addScript(r.script, r.variables)
               flash(`Added script “${r.script.name}”`)
             }}

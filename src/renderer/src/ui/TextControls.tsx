@@ -1,6 +1,8 @@
 import { useStore } from '../store'
 import { SYSTEM_FONTS } from '../core/text'
-import type { SceneObject, TextStyle } from '../core/types'
+import type { RevealBy, SceneObject, TextStyle } from '../core/types'
+import { presetMatches, TEXT_PRESETS } from '../core/textPresets'
+import { cssFont } from '../core/text'
 import { NumberField } from './NumberField'
 import { ColorField } from './ColorField'
 
@@ -23,6 +25,38 @@ export function TextControls({ obj }: { obj: SceneObject }): JSX.Element {
         onChange={(e) => up({ content: e.target.value }, false)}
         onKeyDown={(e) => e.stopPropagation()}
       />
+      <div className="prop-group">
+        <label>Style</label>
+        <div className="text-presets" role="list">
+          {TEXT_PRESETS.map((p) => {
+            const look = { ...t, ...p.style }
+            return (
+              <button
+                key={p.id}
+                role="listitem"
+                className={`text-preset ${presetMatches(t, p) ? 'on' : ''}`}
+                title={`${p.label}: keeps your words, changes the look`}
+                onClick={() => up(p.style)}
+              >
+                <span
+                  className="sample"
+                  style={{
+                    font: cssFont(look, look.font, 15),
+                    color: look.color,
+                    letterSpacing: Math.min(4, look.letterSpacing / 10),
+                    WebkitTextStroke: look.outlineWidth ? `${Math.min(2, look.outlineWidth / 6)}px ${look.outlineColor}` : undefined,
+                    paintOrder: 'stroke fill',
+                    background: look.backgroundOpacity ? look.background : undefined
+                  }}
+                >
+                  Aa
+                </span>
+                <span className="name">{p.label}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
       <div className="prop-group">
         <label htmlFor="font-sel">Font</label>
         <div className="inline">
@@ -96,7 +130,15 @@ export function TextControls({ obj }: { obj: SceneObject }): JSX.Element {
           </div>
         </div>
       </div>
-      <p className="hint">Resize text with Scale. Use the Type on transition, or key Text reveal, for a typing effect.</p>
+      <div className="prop-group">
+        <label>Reveal</label>
+        <div className="seg small" role="radiogroup" aria-label="Reveal the text">
+          {([['letters', 'Letter by letter'], ['words', 'Word by word'], ['lines', 'Line by line']] as [RevealBy, string][]).map(([k, label]) => (
+            <button key={k} role="radio" aria-checked={(t.revealBy ?? 'letters') === k} className={(t.revealBy ?? 'letters') === k ? 'on' : ''} onClick={() => up({ revealBy: k })}>{label}</button>
+          ))}
+        </div>
+      </div>
+      <p className="hint">Resize text with Scale. Type on and Type off (in Transitions), or keying Text reveal, uncover the text the way Reveal says.</p>
     </div>
   )
 }

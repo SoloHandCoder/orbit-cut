@@ -91,19 +91,51 @@ There are 11 presets, including overshoot and wind-up.
 <img src="docs/media/speed-curve.png" alt="Speed curve editor with presets">
 
 ### Text
-Add text with the Text button or T. Pick a system font or drop in your own `.ttf`/`.otf`, then set weight,
-italic, alignment, line height, letter spacing, outline and a background box. Text is a real object in the
-scene, so it moves, spins and fades like everything else. The **Type on** and **Type off** transitions
-(or the Text reveal value) give you a typing effect.
+Add text with the Text button or T. Start from one of ten styles (Big title, Caption, Subtitle, Lower third,
+Neon, Gold serif, Wide caps, Typewriter, Sticker, Handwritten) or set it up yourself: a system font or your
+own `.ttf`/`.otf`, weight, italic, alignment, line height, letter spacing, outline and a background box.
+Text is a real object in the scene, so it moves, spins and fades like everything else. The **Type on** and
+**Type off** transitions (or the Text reveal value) uncover it letter by letter, word by word or line by line.
 
-<img src="docs/media/text.png" alt="Text object selected with its font and style controls">
+<img src="docs/media/text.png" alt="A neon title with the ten text styles in the Properties panel">
 
-### Audio
-Import MP3, WAV, OGG, M4A or FLAC with the Audio button, or drag files in. Each sound gets a lane with its
+### 3D models
+Import `.glb`, `.gltf` or `.obj` files (Import, then 3D model, or drag them in). Models are centered and sized
+to fit, move and animate like any other object, and models with their own animations can play them at any speed.
+
+<img src="docs/media/model.png" alt="A torus knot model selected in the free view">
+
+### Videos as panels
+Put an MP4, WebM or MOV on a panel in the scene, like a floating screen. Choose when it starts, its speed,
+and whether it loops or holds its last frame. Its sound can go on the timeline with one click. Exports
+show the exact frame for each moment, so the video always lines up.
+
+<img src="docs/media/video.png" alt="A video playing on a panel next to a title, with the video's controls">
+
+### Camera effects
+Select the camera and open **Effects**: glow (bloom), exposure, contrast, saturation, warmth, vignette, film
+grain and color fringe. Every effect can be keyframed, so a flash of glow can land on a beat. One-click looks:
+Dreamy glow, Cinematic, Neon night, Retro film, Black and white and Glitchy.
+
+<img src="docs/media/effects.png" alt="Camera view with glow, contrast and vignette, and the Effects tab">
+
+### Audio and beat sync
+Import MP3, WAV, OGG, M4A or FLAC (Import, then Audio), or drag files in. Each sound gets a lane with its
 waveform under the timeline. Drag a clip to move it, drag its edges to trim, and set volume, fade in and
 fade out. Audio plays in sync while you preview and is mixed into the exported MP4.
 
-<img src="docs/media/audio.png" alt="Audio lane with a waveform under the timeline">
+Orbit Cut finds the beat of each song: the tempo shows on the clip, and every beat is marked on the ruler.
+The playhead and keyframes snap to beats (hold Alt to place freely), **[** and **]** jump between them, and
+scripts get an **On beat** event plus **Beat pulse** and **Beats so far** blocks.
+
+<img src="docs/media/beats.png" alt="A song on the timeline with its beats marked on the ruler and 120 BPM on the clip">
+
+### Picking several things
+Ctrl-click or Shift-click in the scene list or the 3D view to pick several objects, or press Ctrl+A for all.
+Move, turn and resize them together with the gizmo, copy, duplicate, hide or delete them in one go, spread
+them out evenly, and give them a transition that starts **one after another**.
+
+<img src="docs/media/multi-select.png" alt="Three glowing gems selected together, with the panel for several objects">
 
 ### Transitions
 32 one-click transitions. Bring in: fly in from either side, drop, rise, slide up or down, spin, zoom
@@ -160,6 +192,11 @@ follows at the end.
 
 <img src="docs/media/export.png" alt="Export dialog">
 
+**Export queue:** set up a video, press **Add to queue…**, change the shape or size and add another, then
+**Export all**. Handy for a wide YouTube cut, a tall TikTok cut and a square post of the same project.
+
+<img src="docs/media/export-queue.png" alt="Export dialog with three videos in the queue">
+
 ### Start screen
 Opens with your recent projects and four starting points: Blank, Title intro, Kinetic words and Product spin.
 If Orbit Cut ever closes before you saved, the start screen offers to restore the autosaved copy.
@@ -203,6 +240,9 @@ picking from anywhere on screen, a palette and your recent colors. A whole visit
 | C | Toggle camera view |
 | T | Add text |
 | , / . | Previous / next keyframe |
+| [ / ] | Previous / next beat |
+| Ctrl+click / Shift+click | Pick several objects |
+| Ctrl+A | Select all objects |
 | F | Focus the view on the selection |
 | F2 | Rename selected |
 | Ctrl+C / Ctrl+V | Copy / paste objects, or paste a copied picture |

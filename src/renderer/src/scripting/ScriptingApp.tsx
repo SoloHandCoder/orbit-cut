@@ -233,7 +233,7 @@ export function ScriptingApp(): JSX.Element {
                     title={RECIPES[k].help}
                     onClick={() => {
                       if (!target) return
-                      const r = recipeScript(k, target, uid)
+                      const r = recipeScript(k, { ...target, cameraId: useScript.getState().cameraId }, uid)
                       s.addScript(r.script, r.variables)
                     }}
                   >

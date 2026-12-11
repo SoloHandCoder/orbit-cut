@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useStore } from '../store'
+import { useStore, type ExportJobSpec } from '../store'
 import { useSettings } from '../appSettings'
 import { exportSize, gpuName, renderFrames, RESOLUTIONS, type ResolutionKey } from '../viewport/exporter'
 import type { ExportStats } from '../../../shared/ipc'
@@ -9,9 +9,13 @@ import type { Aspect } from '../core/types'
 
 type Phase =
   | { kind: 'setup' }
-  | { kind: 'running'; done: number; total: number; started: number }
-  | { kind: 'done'; path: string; secs: number; summary: Summary }
+  | { kind: 'running'; done: number; total: number; started: number; job: number; jobs: number }
+  | { kind: 'done'; path: string; secs: number; summary: Summary; others: { path: string; bytes: number }[] }
   | { kind: 'error'; message: string }
+
+const ASPECT_LABEL: Record<Aspect, string> = { '16:9': 'Wide 16:9', '9:16': 'Tall 9:16', '1:1': 'Square 1:1' }
+const describe = (j: ExportJobSpec): string => `${ASPECT_LABEL[j.aspect]}, ${j.res}, ${j.fps} fps${j.quality === 'standard' ? ', smaller file' : ''}`
+const fileName = (p: string): string => p.split(/[\\/]/).pop() ?? p
 
 /** Kept up while exporting, shown at the end. */
 interface Summary { frames: number; bytes: number; avgCpu: number; peakMemory: number; width: number; height: number; fps: number }
@@ -104,51 +108,73 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
   const { width, height } = exportSize(project.aspect, res)
   const frames = Math.round(project.duration * fps)
 
-  const run = async (): Promise<void> => {
-    const path = await window.api.exportChoosePath(project.name)
-    if (!path) return
+  /** Renders and encodes one video. Returns its size in bytes, or null if stopped. */
+  const exportOne = async (job: ExportJobSpec, n: number, of: number, started: number): Promise<number | null> => {
+    const p = useStore.getState().project
+    const { width, height } = exportSize(job.aspect, job.res)
+    const total = Math.round(p.duration * job.fps)
+    samples.current = [[performance.now(), 0]]
+    setRenderFps(0)
+    const used = new Set(p.clips.map((c) => c.soundId))
+    const audio = p.clips.length
+      ? { duration: p.duration, clips: p.clips, sounds: Object.values(p.sounds).filter((x) => used.has(x.id)).map((x) => ({ id: x.id, dataUrl: x.dataUrl })) }
+      : undefined
+    await window.api.exportStart({ path: job.path, width, height, fps: job.fps, quality: job.quality, audio })
+    setPhase({ kind: 'running', done: 0, total, started, job: n, jobs: of })
+    const ok = await renderFrames({
+      width, height, fps: job.fps, duration: p.duration,
+      shouldStop: () => stop.current,
+      onFrame: async (px, i, tot) => {
+        await window.api.exportFrame(px)
+        // Render speed over the last few seconds.
+        const now = performance.now()
+        const sm = samples.current
+        sm.push([now, i + 1])
+        while (sm.length > 2 && now - sm[0][0] > 3000) sm.shift()
+        if (i % 3 === 0 || i === tot - 1) setPhase({ kind: 'running', done: i + 1, total: tot, started, job: n, jobs: of })
+      }
+    })
+    if (!ok) {
+      await window.api.exportCancel()
+      return null
+    }
+    return window.api.exportFinish()
+  }
+
+  /** Exports each job in turn. The summary describes the last one; the others are listed under it. */
+  const runJobs = async (jobs: ExportJobSpec[], fromQueue: boolean): Promise<void> => {
+    if (!jobs.length) return
     stop.current = false
     const prev = useStore.getState()
     const resume = { time: prev.time, playing: prev.playing }
     useStore.setState({ exporting: true, playing: false })
     await new Promise((r) => setTimeout(r, 120))
-    const started = performance.now()
-    samples.current = [[started, 0]]
     tally.current = { cpu: 0, n: 0, peakMemory: 0, bytes: 0 }
     setStats(null)
-    setRenderFps(0)
+    const finished: { path: string; bytes: number }[] = []
     try {
-      const used = new Set(project.clips.map((c) => c.soundId))
-      const audio = project.clips.length
-        ? { duration: project.duration, clips: project.clips, sounds: Object.values(project.sounds).filter((x) => used.has(x.id)).map((x) => ({ id: x.id, dataUrl: x.dataUrl })) }
-        : undefined
-      await window.api.exportStart({ path, width, height, fps, quality, audio })
-      setPhase({ kind: 'running', done: 0, total: frames, started })
-      const ok = await renderFrames({
-        width, height, fps, duration: project.duration,
-        shouldStop: () => stop.current,
-        onFrame: async (px, i, total) => {
-          await window.api.exportFrame(px)
-          // Render speed over the last few seconds.
-          const now = performance.now()
-          const sm = samples.current
-          sm.push([now, i + 1])
-          while (sm.length > 2 && now - sm[0][0] > 3000) sm.shift()
-          if (i % 3 === 0 || i === total - 1) setPhase({ kind: 'running', done: i + 1, total, started })
+      for (let i = 0; i < jobs.length; i++) {
+        const started = performance.now()
+        tally.current.bytes = 0
+        const bytes = await exportOne(jobs[i], i + 1, jobs.length, started)
+        if (bytes === null) {
+          setPhase({ kind: 'setup' })
+          return
         }
-      })
-      if (!ok) {
-        await window.api.exportCancel()
-        setPhase({ kind: 'setup' })
-      } else {
-        const finalBytes = await window.api.exportFinish()
-        const t = tally.current
-        const secs = (performance.now() - started) / 1000
-        setPhase({
-          kind: 'done', path, secs,
-          summary: { frames, bytes: finalBytes || t.bytes, avgCpu: t.n ? t.cpu / t.n : 0, peakMemory: t.peakMemory, width, height, fps }
-        })
-        if (useSettings.getState().settings.revealAfterExport) window.api.showItem(path)
+        finished.push({ path: jobs[i].path, bytes })
+        // Done ones leave the queue, so a stop part-way keeps only what is left.
+        if (fromQueue) useStore.setState((s) => ({ exportQueue: s.exportQueue.filter((q) => q.id !== jobs[i].id) }))
+        if (i === jobs.length - 1) {
+          const t = tally.current
+          const last = jobs[i]
+          const { width, height } = exportSize(last.aspect, last.res)
+          const secs = (performance.now() - started) / 1000
+          setPhase({
+            kind: 'done', path: last.path, secs, others: finished.slice(0, -1),
+            summary: { frames: Math.round(useStore.getState().project.duration * last.fps), bytes: bytes || t.bytes, avgCpu: t.n ? t.cpu / t.n : 0, peakMemory: t.peakMemory, width, height, fps: last.fps }
+          })
+          if (useSettings.getState().settings.revealAfterExport) window.api.showItem(last.path)
+        }
       }
     } catch (e) {
       await window.api.exportCancel().catch(() => {})
@@ -158,7 +184,19 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
     }
   }
 
+  const current = (): Omit<ExportJobSpec, 'path'> => ({ id: Math.random().toString(36).slice(2, 10), aspect: project.aspect, res, fps, quality })
+  const run = async (): Promise<void> => {
+    const path = await window.api.exportChoosePath(project.name)
+    if (path) await runJobs([{ ...current(), path }], false)
+  }
+  const addToQueue = async (): Promise<void> => {
+    const tag = `${project.aspect.replace(':', 'x')} ${res}${fps !== 30 ? ` ${fps}fps` : ''}`
+    const path = await window.api.exportChoosePath(`${project.name || 'orbit-cut'} ${tag}`)
+    if (path) useStore.setState((s) => ({ exportQueue: [...s.exportQueue, { ...current(), path }] }))
+  }
+
   const busy = phase.kind === 'running'
+  const queue = useStore((s) => s.exportQueue)
   return (
     <div className="modal-bg" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="modal">
@@ -207,27 +245,63 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
               <input type="checkbox" checked={settings.revealAfterExport} onChange={(e) => updateSettings({ revealAfterExport: e.target.checked })} />
               Open the folder when it's done
             </label>
+            {queue.length > 0 && (
+              <div className="export-queue">
+                <div className="eq-head">
+                  <Icon name="queue" size={14} />
+                  <strong>Queue</strong>
+                  <span className="muted">{queue.length} video{queue.length === 1 ? '' : 's'}, one after another</span>
+                  <button className="link-btn" onClick={() => useStore.setState({ exportQueue: [] })}>Clear</button>
+                </div>
+                <ol>
+                  {queue.map((j) => (
+                    <li key={j.id}>
+                      <span className="eq-what">{describe(j)}</span>
+                      <span className="eq-file muted" title={j.path}>{fileName(j.path)}</span>
+                      <button className="icon-btn small ghost" title="Take out of the queue" aria-label={`Take ${fileName(j.path)} out of the queue`} onClick={() => useStore.setState((s) => ({ exportQueue: s.exportQueue.filter((q) => q.id !== j.id) }))}>
+                        <Icon name="close" size={11} />
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
             <div className="row buttons end">
-              <button onClick={onClose}>Cancel</button>
-              <button className="accent" onClick={run}>Export…</button>
+              <button onClick={onClose}>{queue.length ? 'Close' : 'Cancel'}</button>
+              <button onClick={addToQueue} title="Pick where to save it, then set up the next one. Export them all at once.">
+                <Icon name="queue" size={14} /> Add to queue…
+              </button>
+              {queue.length > 0 ? (
+                <button className="accent" onClick={() => runJobs(useStore.getState().exportQueue, true)}>Export all ({queue.length})</button>
+              ) : (
+                <button className="accent" onClick={run}>Export…</button>
+              )}
             </div>
           </>
         )}
         {phase.kind === 'running' && (
           <>
+            {phase.jobs > 1 && <p className="eq-now"><Icon name="queue" size={14} /> Video {phase.job} of {phase.jobs}</p>}
             <div className="progress"><div style={{ width: `${(phase.done / phase.total) * 100}%` }} /></div>
             <p className="export-count">
               <span>Frame {phase.done} of {phase.total}</span>
               <span className="muted">{Math.floor((phase.done / phase.total) * 100)}%</span>
             </p>
             <ExportDetails done={phase.done} total={phase.total} started={phase.started} fps={fps} stats={stats} renderFps={renderFps} />
-            <div className="row buttons end"><button onClick={() => (stop.current = true)}>Stop</button></div>
+            <div className="row buttons end"><button onClick={() => (stop.current = true)}>{phase.jobs > 1 ? 'Stop the queue' : 'Stop'}</button></div>
           </>
         )}
         {phase.kind === 'done' && (
           <>
-            <p className="ok">Exported in {fmtClock(phase.secs)}</p>
-            <p className="muted path">{phase.path}</p>
+            <p className="ok">{phase.others.length ? `Exported ${phase.others.length + 1} videos` : `Exported in ${fmtClock(phase.secs)}`}</p>
+            {phase.others.length > 0 && (
+              <ul className="eq-done">
+                {phase.others.map((o) => (
+                  <li key={o.path}><button className="link-btn" onClick={() => window.api.showItem(o.path)} title={o.path}>{fileName(o.path)}</button><span className="muted">{fmtBytes(o.bytes)}</span></li>
+                ))}
+              </ul>
+            )}
+            <p className="muted path">{phase.others.length ? 'Last one: ' : ''}{phase.path}</p>
             <dl className="export-summary">
               <dt>Video</dt><dd>{phase.summary.width}×{phase.summary.height}, {phase.summary.fps} fps, {phase.summary.frames} frames</dd>
               <dt>File size</dt><dd>{phase.summary.bytes ? fmtBytes(phase.summary.bytes) : '–'}</dd>

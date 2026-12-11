@@ -4,6 +4,8 @@ import { useStore } from '../store'
 export const IMG_EXT = /\.(png|jpe?g|webp|gif|bmp|svg)$/i
 export const AUDIO_EXT = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i
 export const FONT_EXT = /\.(ttf|otf|woff2?)$/i
+export const MODEL_EXT = /\.(glb|gltf|obj)$/i
+export const VIDEO_EXT = /\.(mp4|m4v|webm|mov|mkv)$/i
 
 export const readAsDataUrl = (f: File): Promise<{ name: string; dataUrl: string }> =>
   new Promise((resolve) => {
@@ -13,7 +15,8 @@ export const readAsDataUrl = (f: File): Promise<{ name: string; dataUrl: string 
   })
 
 export const kindOfFile = (name: string): AssetKind | null =>
-  IMG_EXT.test(name) ? 'image' : AUDIO_EXT.test(name) ? 'sound' : FONT_EXT.test(name) ? 'font' : null
+  IMG_EXT.test(name) ? 'image' : AUDIO_EXT.test(name) ? 'sound' : FONT_EXT.test(name) ? 'font'
+  : MODEL_EXT.test(name) ? 'model' : VIDEO_EXT.test(name) ? 'video' : null
 
 /** Drag data for a file dragged out of Project files. */
 export const ASSET_DRAG = 'application/x-orbit-asset'
@@ -31,6 +34,10 @@ export function assetUsage(p: Project, kind: AssetKind, id: string): { count: nu
     if (p.backgroundImageId === id) parts.push('background')
     if (scripted) parts.push(plural(scripted, 'script', 'scripts'))
     return { count: panels + textured + scripted + (p.backgroundImageId === id ? 1 : 0), text: parts.join(', ') }
+  }
+  if (kind === 'model' || kind === 'video') {
+    const n = p.objects.filter((o) => (kind === 'model' ? o.modelId : o.videoId) === id).length
+    return { count: n, text: n ? plural(n, 'in the scene', 'in the scene') : '' }
   }
   if (kind === 'sound') {
     const clips = p.clips.filter((c) => c.soundId === id).length

@@ -4,6 +4,10 @@ import { applyAll } from './registry'
 import { backgroundTexture } from './background'
 import { useStore } from '../store'
 import type { Aspect } from '../core/types'
+import { evaluateObject } from '../core/evaluate'
+import { fxActive, fxValues, PostFx } from './postfx'
+import { allLoaded } from './loading'
+import { exportSeekers } from './videos'
 
 let ctx: { gl: THREE.WebGLRenderer; scene: THREE.Scene } | null = null
 export const setExportContext = (c: typeof ctx): void => {
@@ -56,21 +60,38 @@ export async function renderFrames(job: ExportJob): Promise<boolean> {
   const prevBackground = scene.background
   const project = useStore.getState().project
   const background = backgroundTexture(project, width / height) ?? new THREE.Color(project.background)
+  const camObj = project.objects.find((o) => o.id === project.cameraId)
+  // Camera effects: made on the first frame that needs them, and written into a plain target to read back.
+  let fx: PostFx | null = null
+  let fxTarget: THREE.WebGLRenderTarget | null = null
   try {
+    // Models and videos load in the background; wait for them, then for the meshes to be placed.
+    await allLoaded()
+    for (let k = 0; k < 3; k++) await new Promise((r) => requestAnimationFrame(r))
     for (let i = 0; i < total; i++) {
       if (job.shouldStop()) return false
       const t = i / fps
       applyAll(t)
+      if (exportSeekers.size) await Promise.all([...exportSeekers.values()].map((seek) => seek(t)))
       cam.copy(sceneCamera)
       cam.layers.set(0)
       cam.aspect = width / height
       cam.updateProjectionMatrix()
       // The background picture is composed for the video's shape, not the editor's.
       scene.background = background
-      gl.setRenderTarget(target)
-      gl.clear()
-      gl.render(scene, cam)
-      gl.readRenderTargetPixels(target, 0, 0, width, height, pixels)
+      const v = camObj ? fxValues(evaluateObject(camObj, t), t) : null
+      if (v && fxActive(v)) {
+        fx ??= new PostFx(gl, { width, height })
+        fxTarget ??= new THREE.WebGLRenderTarget(width, height, { type: THREE.UnsignedByteType })
+        fx.draw(scene, cam, v)
+        fx.renderTo(fxTarget)
+        gl.readRenderTargetPixels(fxTarget, 0, 0, width, height, pixels)
+      } else {
+        gl.setRenderTarget(target)
+        gl.clear()
+        gl.render(scene, cam)
+        gl.readRenderTargetPixels(target, 0, 0, width, height, pixels)
+      }
       await job.onFrame(pixels, i, total)
     }
     return true
@@ -78,5 +99,7 @@ export async function renderFrames(job: ExportJob): Promise<boolean> {
     gl.setRenderTarget(prevTarget)
     scene.background = prevBackground
     target.dispose()
+    fx?.dispose()
+    fxTarget?.dispose()
   }
 }

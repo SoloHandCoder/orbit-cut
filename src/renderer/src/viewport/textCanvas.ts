@@ -72,7 +72,7 @@ export function drawText(canvas: HTMLCanvasElement, style: TextStyle, family: st
   ctx.lineJoin = 'round'
   const lineH = TEXT_PX * style.lineHeight
   const x = style.align === 'left' ? layout.pad : style.align === 'right' ? W - layout.pad : W / 2
-  let budget = revealCount(style.content, reveal)
+  let budget = revealCount(style.content, reveal, style.revealBy)
   layout.lines.forEach((line, i) => {
     const chars = Array.from(line)
     const shown = chars.slice(0, Math.max(0, budget)).join('')

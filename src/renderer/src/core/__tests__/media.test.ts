@@ -15,6 +15,17 @@ describe('text reveal', () => {
     expect(revealedText('Hello', 1)).toBe('Hello')
   })
   it('rounds to whole characters', () => expect(revealCount('abcd', 0.5)).toBe(2))
+  it('reveals whole words', () => {
+    expect(revealedText('one two three', 0, 'words')).toBe('')
+    expect(revealedText('one two three', 0.01, 'words')).toBe('one')
+    expect(revealedText('one two three', 0.34, 'words')).toBe('one two')
+    expect(revealedText('one two three', 0.9, 'words')).toBe('one two three')
+    expect(revealedText('one two three', 1, 'words')).toBe('one two three')
+  })
+  it('reveals whole lines', () => {
+    expect(revealedText('Hello there\nsecond line', 0.4, 'lines')).toBe('Hello there')
+    expect(revealedText('Hello there\nsecond line', 0.6, 'lines')).toBe('Hello there\nsecond line')
+  })
   it('does not split emoji', () => expect(revealedText('a😀b', 0.67)).toBe('a😀'))
   it('clamps out-of-range values', () => {
     expect(revealedText('abc', -1)).toBe('')

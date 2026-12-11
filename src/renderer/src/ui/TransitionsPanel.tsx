@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useStore } from '../store'
+import { selectionOf, useStore } from '../store'
 import { TRANSITIONS, transitionAllowed, type TransitionKind } from '../core/transitions'
 import { Icon } from './icons'
 
@@ -13,6 +13,8 @@ export const TRANSITION_ICONS: Record<TransitionKind, string> = {
 
 export function TransitionsPanel(): JSX.Element {
   const [dur, setDur] = useState(0.8)
+  const [stagger, setStagger] = useState(0.2)
+  const many = useStore((s) => selectionOf(s).length > 1)
   const apply = useStore((s) => s.applyTransition)
   const time = useStore((s) => s.time)
   const kind = useStore((s) => s.project.objects.find((o) => o.id === s.selectedId)?.kind ?? 'box')
@@ -20,7 +22,7 @@ export function TransitionsPanel(): JSX.Element {
   const group = (dir: 'in' | 'out'): JSX.Element => (
     <div className="tile-grid">
       {entries.filter(([, t]) => t.dir === dir && transitionAllowed(t, kind)).map(([k, t]) => (
-        <button key={k} className="tile" onClick={() => apply(k, dur)}>
+        <button key={k} className="tile" onClick={() => apply(k, dur, many ? stagger : 0)}>
           <Icon name={TRANSITION_ICONS[k]} size={18} />
           <span>{t.label.replace(/ [←→↑]$/, '')}{t.label.match(/[←→↑]$/) ? <em>{t.label.slice(-1)}</em> : null}</span>
         </button>
@@ -37,7 +39,17 @@ export function TransitionsPanel(): JSX.Element {
           ))}
         </div>
       </div>
-      <p className="hint">Starts at the playhead ({time.toFixed(2)}s).</p>
+      {many && (
+        <div className="prop-group">
+          <label>One after another</label>
+          <div className="seg small">
+            {[0, 0.1, 0.2, 0.3, 0.5].map((d) => (
+              <button key={d} className={stagger === d ? 'on' : ''} title={d ? `Each one starts ${d}s after the one before` : 'All at once'} onClick={() => setStagger(d)}>{d ? `${d}s` : 'Together'}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      <p className="hint">Starts at the playhead ({time.toFixed(2)}s){many ? ', in the order you picked them' : ''}.</p>
       <h3>Bring in</h3>
       <p className="hint tight">Ends where the object is now.</p>
       {group('in')}

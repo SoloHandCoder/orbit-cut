@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { useStore } from '../store'
+import { pickWith, useStore } from '../store'
 import { evaluateObject } from '../core/evaluate'
 import { clonesUpTo } from '../core/sim'
 import { isShape, type Resolved, type SceneObject } from '../core/types'
@@ -10,6 +10,8 @@ import { appliers } from './registry'
 import { getTexture, getTiledTexture } from './textures'
 import { drawText, ensureFont, fontFamily, layoutText, worldSize, type TextLayout } from './textCanvas'
 import { revealCount } from '../core/text'
+import { instantiate, loadModel, poseModel, type ModelInstance } from './models'
+import { dropPlayer, exportSeekers, getPlayer, seekExactly, videoTime } from './videos'
 
 export const HELPER_LAYER = 1
 
@@ -63,7 +65,6 @@ function ObjectMesh({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): J
   const ref = useRef<THREE.Mesh>(null)
   const matRef = useRef<THREE.MeshStandardMaterial | THREE.MeshBasicMaterial>(null)
   const image = useStore((s) => (obj.imageId ? s.project.images[obj.imageId] : undefined))
-  const select = useStore((s) => s.set)
 
   useEffect(() => {
     const mesh = ref.current
@@ -95,9 +96,9 @@ function ObjectMesh({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): J
     }
   }, [obj, image, id])
 
-  const onClick = (e: { stopPropagation: () => void; delta: number }): void => {
+  const onClick = (e: { stopPropagation: () => void; delta: number; nativeEvent?: MouseEvent }): void => {
     e.stopPropagation()
-    if (e.delta < 4) select({ selectedId: obj.id })
+    if (e.delta < 4) pickWith(obj.id, e.nativeEvent)
   }
 
   if (obj.kind === 'particles') {
@@ -141,13 +142,107 @@ function ObjectMesh({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): J
   )
 }
 
+/** A 3D model from Project files. Each copy gets its own animation player. */
+function ModelMesh({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): JSX.Element {
+  const id = cloneId ?? obj.id
+  const group = useRef<THREE.Group>(null)
+  const asset = useStore((s) => (obj.modelId ? s.project.models[obj.modelId] : undefined))
+  const [inst, setInst] = useState<ModelInstance | null>(null)
+  useEffect(() => {
+    let alive = true
+    setInst(null)
+    if (asset) loadModel(asset.id, asset.dataUrl).then((m) => alive && setInst(instantiate(m)), () => {})
+    return () => {
+      alive = false
+    }
+  }, [asset])
+  useEffect(() => {
+    const g = group.current
+    if (!g) return
+    meshRefs.set(id, g)
+    appliers.set(id, (t) => {
+      const r = evaluateObject(obj, t, id)
+      applyToMesh(g, r)
+      if (inst) poseModel(inst, t, obj.modelAnim ?? '', obj.modelSpeed ?? 1, r.color ?? obj.color, r.opacity)
+    })
+    appliers.get(id)!(useStore.getState().time)
+    return () => {
+      appliers.delete(id)
+      meshRefs.delete(id)
+    }
+  }, [obj, inst, id])
+  return (
+    <group ref={group} onClick={(e) => { e.stopPropagation(); if (e.delta < 4) pickWith(obj.id, e.nativeEvent) }}>
+      {inst ? <primitive object={inst.root} /> : (
+        // Shown while the file loads, or if it can't be read.
+        <mesh><boxGeometry args={[1, 1, 1]} /><meshBasicMaterial color="#5b5f78" wireframe /></mesh>
+      )}
+    </group>
+  )
+}
+
+/** A video on a flat panel. Plays along with the timeline; exports seek to every frame exactly. */
+function VideoMesh({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): JSX.Element {
+  const id = cloneId ?? obj.id
+  const ref = useRef<THREE.Mesh>(null)
+  const mat = useRef<THREE.MeshBasicMaterial>(null)
+  const asset = useStore((s) => (obj.videoId ? s.project.videos[obj.videoId] : undefined))
+  const player = useMemo(() => (asset ? getPlayer(`${id}:${asset.id}`, asset) : null), [asset, id])
+  useEffect(() => () => {
+    if (asset) dropPlayer(`${id}:${asset.id}`)
+  }, [asset, id])
+  useEffect(() => {
+    const mesh = ref.current
+    if (!mesh) return
+    meshRefs.set(id, mesh)
+    if (player && asset) exportSeekers.set(id, (t) => seekExactly(player, videoTime(obj, asset.duration, t)))
+    appliers.set(id, (t) => {
+      const r = evaluateObject(obj, t, id)
+      applyToMesh(mesh, r)
+      const m = mat.current
+      if (m) {
+        m.opacity = r.opacity
+        m.color.set(r.color ?? '#ffffff')
+      }
+      if (!player || !asset) return
+      const s = useStore.getState()
+      if (s.exporting) return
+      const el = player.el
+      const want = videoTime(obj, asset.duration, t)
+      const live = s.playing && t >= (obj.videoStart ?? 0)
+      if (live) {
+        el.playbackRate = obj.videoSpeed ?? 1
+        el.loop = obj.videoLoop ?? true
+        if (el.paused) {
+          el.currentTime = want
+          void el.play().catch(() => {})
+        } else if (Math.abs(el.currentTime - want) > 0.25 && Math.abs(el.currentTime - want) < asset.duration - 0.25) el.currentTime = want
+      } else {
+        if (!el.paused) el.pause()
+        if (Math.abs(el.currentTime - want) > 0.02 && !el.seeking) el.currentTime = want
+      }
+    })
+    appliers.get(id)!(useStore.getState().time)
+    return () => {
+      appliers.delete(id)
+      meshRefs.delete(id)
+      exportSeekers.delete(id)
+    }
+  }, [obj, id, player, asset])
+  return (
+    <mesh ref={ref} onClick={(e) => { e.stopPropagation(); if (e.delta < 4) pickWith(obj.id, e.nativeEvent) }}>
+      <planeGeometry args={[1, 1]} />
+      <meshBasicMaterial ref={mat} map={player?.tex ?? null} color={player ? '#ffffff' : '#20222c'} side={THREE.DoubleSide} transparent toneMapped={false} />
+    </mesh>
+  )
+}
+
 function TextMesh({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): JSX.Element {
   const id = cloneId ?? obj.id
   const group = useRef<THREE.Group>(null)
   const mesh = useRef<THREE.Mesh>(null)
   const mat = useRef<THREE.MeshBasicMaterial>(null)
   const fonts = useStore((s) => s.project.fonts)
-  const select = useStore((s) => s.set)
   const style = obj.text!
   const canvas = useMemo(() => document.createElement('canvas'), [])
   const state = useRef<{ tex: THREE.CanvasTexture | null; layout: TextLayout | null; shown: number; family: string; content: string }>({ tex: null, layout: null, shown: -1, family: '', content: '' })
@@ -171,7 +266,7 @@ function TextMesh({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): JSX
     st.tex = tex
     st.layout = layout
     st.family = family
-    st.shown = revealCount(words, r)
+    st.shown = revealCount(words, r, style.revealBy)
     if (mat.current) {
       mat.current.map = tex
       mat.current.needsUpdate = true
@@ -215,7 +310,7 @@ function TextMesh({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): JSX
         redraw(words)
         return
       }
-      const n = revealCount(words, r.reveal)
+      const n = revealCount(words, r.reveal, style.revealBy)
       if (st.layout && n !== st.shown && st.tex) {
         drawText(canvas, { ...style, content: words }, st.family, r.reveal, st.layout)
         st.tex.needsUpdate = true
@@ -230,7 +325,7 @@ function TextMesh({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): JSX
   }, [obj, style, canvas, id, redraw])
 
   return (
-    <group ref={group} onClick={(e) => { e.stopPropagation(); if (e.delta < 4) select({ selectedId: obj.id }) }}>
+    <group ref={group} onClick={(e) => { e.stopPropagation(); if (e.delta < 4) pickWith(obj.id, e.nativeEvent) }}>
       <mesh ref={mesh}>
         <planeGeometry args={[1, 1]} />
         <meshBasicMaterial ref={mat} transparent side={THREE.DoubleSide} toneMapped={false} depthWrite={false} />
@@ -253,7 +348,6 @@ function CameraRig({ obj, showHelper }: { obj: SceneObject; showHelper: boolean 
     return l
   }, [])
   const lineRef = useRef<THREE.Line>(line)
-  const select = useStore((s) => s.set)
   useEffect(() => {
     meshRefs.set(obj.id, helperRef.current!)
     appliers.set(obj.id, (t) => {
@@ -280,7 +374,7 @@ function CameraRig({ obj, showHelper }: { obj: SceneObject; showHelper: boolean 
   }, [obj])
   return (
     <>
-      <group ref={helperRef} visible={showHelper} onClick={(e) => { e.stopPropagation(); select({ selectedId: obj.id }) }}>
+      <group ref={helperRef} visible={showHelper} onClick={(e) => { e.stopPropagation(); pickWith(obj.id, e.nativeEvent) }}>
         <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, -0.25]} layers={HELPER_LAYER}>
           <coneGeometry args={[0.28, 0.5, 4, 1, true]} />
           <meshBasicMaterial color="#ffd24d" wireframe />
@@ -309,6 +403,13 @@ function useClones(): { id: string; of: string }[] {
   }, [project, horizon])
 }
 
+function Thing({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): JSX.Element {
+  if (obj.kind === 'text') return <TextMesh obj={obj} cloneId={cloneId} />
+  if (obj.kind === 'model') return <ModelMesh obj={obj} cloneId={cloneId} />
+  if (obj.kind === 'video') return <VideoMesh obj={obj} cloneId={cloneId} />
+  return <ObjectMesh obj={obj} cloneId={cloneId} />
+}
+
 export function SceneObjects({ showHelpers }: { showHelpers: boolean }): JSX.Element {
   const objects = useStore((s) => s.project.objects)
   const images = useStore((s) => s.project.images)
@@ -322,12 +423,12 @@ export function SceneObjects({ showHelpers }: { showHelpers: boolean }): JSX.Ele
   return (
     <>
       {objects.map((o) =>
-        o.id === cameraId ? <CameraRig key={o.id} obj={o} showHelper={showHelpers} /> : o.kind === 'text' ? <TextMesh key={o.id} obj={o} /> : <ObjectMesh key={o.id} obj={o} />
+        o.id === cameraId ? <CameraRig key={o.id} obj={o} showHelper={showHelpers} /> : <Thing key={o.id} obj={o} />
       )}
       {clones.map((c) => {
         const o = byId.get(c.of)
         if (!o || o.id === cameraId) return null
-        return o.kind === 'text' ? <TextMesh key={c.id} obj={o} cloneId={c.id} /> : <ObjectMesh key={c.id} obj={o} cloneId={c.id} />
+        return <Thing key={c.id} obj={o} cloneId={c.id} />
       })}
     </>
   )

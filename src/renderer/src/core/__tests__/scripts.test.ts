@@ -112,6 +112,24 @@ describe('flow', () => {
     expect(at(s, 'box', 1.4).visible).toBe(false)
     expect(at(s, 'box', 1.5).visible).toBe(true)
   })
+  it('On beat fires on the beats of the music, every N beats', () => {
+    const s = { ...scene([N('b', 'onBeat', { every: 2 }), N('inc', 'changeVar', { var: 'n', by: 1 })], [A('b', 'inc')], { vars: [V('n', 'number', 0)] }), beats: [0.5, 1, 1.5, 2, 2.5] }
+    expect(vars(s, 0.4).n).toBe(0)
+    expect(vars(s, 0.5).n).toBe(1)
+    expect(vars(s, 1.9).n).toBe(2)
+    expect(vars(s, 3).n).toBe(3)
+  })
+  it('Beat pulse jumps on a beat and fades; Beats so far counts them', () => {
+    const s = {
+      ...scene([N('f', 'everyFrame'), N('p', 'beatPulse', { amount: 2, fade: 0.25 }), N('set', 'setVar', { var: 'v' }), N('c', 'beatCount'), N('set2', 'setVar', { var: 'c' })],
+        [A('f', 'set'), W('p', 'out', 'set', 'value'), A('set', 'set2'), W('c', 'out', 'set2', 'value')], { vars: [V('v', 'number', 0), V('c', 'number', 0)] }),
+      beats: [1, 2]
+    }
+    expect(vars(s, 0.9).v).toBe(0)
+    expect(vars(s, 1).v).toBeCloseTo(2)
+    expect(vars(s, 1.5).v).toBeCloseTo(2 * Math.exp(-2), 3)
+    expect(vars(s, 2.1).c).toBe(2)
+  })
   it('a Wait loop counts up once a second', () => {
     const s = scene(
       [N('st', 'onStart'), N('w', 'wait', { seconds: 1 }), N('inc', 'changeVar', { var: 'n', by: 1 })],

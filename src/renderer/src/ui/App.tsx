@@ -15,7 +15,7 @@ import { startLifecycle } from '../lifecycle'
 import { Viewport } from '../viewport/Viewport'
 import { ViewportBoundary } from '../viewport/ViewportBoundary'
 
-import { ASSET_DRAG, AUDIO_EXT, FONT_EXT, IMG_EXT, pasteFromClipboard, readAsDataUrl } from './files'
+import { ASSET_DRAG, AUDIO_EXT, FONT_EXT, IMG_EXT, MODEL_EXT, VIDEO_EXT, pasteFromClipboard, readAsDataUrl } from './files'
 import type { AssetKind } from '../core/types'
 import { FilesPanel } from './FilesPanel'
 
@@ -92,6 +92,7 @@ export function App(): JSX.Element {
       }
       else if (mod && k === 'e') { e.preventDefault(); setExportOpen(true) }
       else if (mod && k === 'k') { e.preventDefault(); window.api.openScripting() }
+      else if (mod && k === 'a') { e.preventDefault(); s.selectAll() }
       else if (mod && k === 'l') { e.preventDefault(); s.set({ leftPanel: s.leftPanel === 'files' ? 'scene' : 'files' }) }
       else if (mod && k === 'i') { e.preventDefault(); window.api.importImages().then(s.addImages) }
       else if (mod) return
@@ -103,13 +104,15 @@ export function App(): JSX.Element {
       else if (k === 't') s.addText()
       else if (k === ',') s.jumpToKey(-1)
       else if (k === '.') s.jumpToKey(1)
+      else if (k === '[') s.jumpToBeat(-1)
+      else if (k === ']') s.jumpToBeat(1)
       else if (k === 'f' && s.selectedId) s.focusSelected()
       else if (k === 'f2' && s.selectedId) s.set({ renamingId: s.selectedId })
       else if (k === 'w') s.set({ gizmo: 'translate' })
       else if (k === 'e') s.set({ gizmo: 'rotate' })
       else if (k === 'r') s.set({ gizmo: 'scale' })
       else if (k === 'c') s.set({ view: s.view === 'free' ? 'camera' : 'free' })
-      else if (k === 'escape') s.set({ selectedId: null, selectedKey: null, selectedClipId: null })
+      else if (k === 'escape') s.set({ selectedId: null, selectedIds: [], selectedKey: null, selectedClipId: null })
       else if (k === 'delete' || k === 'backspace') {
         if (s.selectedClipId) s.removeClip(s.selectedClipId)
         else if (s.selectedKey) s.deleteKey(s.selectedKey)
@@ -140,6 +143,11 @@ export function App(): JSX.Element {
     if (imgs.length) await s.addImages(imgs)
     const sounds = await Promise.all(files.filter((f) => AUDIO_EXT.test(f.name)).map(readAsDataUrl))
     if (sounds.length) await s.addSounds(sounds)
+    for (const [kind, re] of [['video', VIDEO_EXT], ['model', MODEL_EXT]] as const) {
+      const picked = await Promise.all(files.filter((f) => re.test(f.name)).map(readAsDataUrl))
+      if (!picked.length) continue
+      for (const id of await s.addToLibrary(kind, picked)) useStore.getState().placeAsset(kind, id)
+    }
     for (const f of files.filter((x) => FONT_EXT.test(x.name))) {
       const id = s.addFont(await readAsDataUrl(f))
       const sel = useStore.getState().project.objects.find((o) => o.id === useStore.getState().selectedId)

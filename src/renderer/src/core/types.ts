@@ -1,5 +1,7 @@
 export const ANIM_PROPS = [
-  'px', 'py', 'pz', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz', 'opacity', 'fov', 'tx', 'ty', 'tz', 'reveal'
+  'px', 'py', 'pz', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz', 'opacity', 'fov', 'tx', 'ty', 'tz', 'reveal',
+  // Camera effects (post-processing), keyframed like anything else.
+  'bloom', 'exposure', 'contrast', 'saturation', 'warmth', 'vignette', 'grain', 'fringe'
 ] as const
 export type AnimProp = (typeof ANIM_PROPS)[number]
 
@@ -9,12 +11,19 @@ export const PROP_LABELS: Record<AnimProp, string> = {
   sx: 'Scale X', sy: 'Scale Y', sz: 'Scale Z',
   opacity: 'Opacity', fov: 'Field of view',
   tx: 'Look at X', ty: 'Look at Y', tz: 'Look at Z',
-  reveal: 'Text reveal'
+  reveal: 'Text reveal',
+  bloom: 'Bloom', exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', warmth: 'Warmth',
+  vignette: 'Vignette', grain: 'Film grain', fringe: 'Color fringe'
 }
+
+/** Effect props: only the camera uses them. */
+export const EFFECT_PROPS = ['bloom', 'exposure', 'contrast', 'saturation', 'warmth', 'vignette', 'grain', 'fringe'] as const
+export type EffectProp = (typeof EFFECT_PROPS)[number]
 
 export const DEFAULT_VALUES: Record<AnimProp, number> = {
   px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1,
-  opacity: 1, fov: 50, tx: 0, ty: 0, tz: 0, reveal: 1
+  opacity: 1, fov: 50, tx: 0, ty: 0, tz: 0, reveal: 1,
+  bloom: 0, exposure: 0, contrast: 0, saturation: 0, warmth: 0, vignette: 0, grain: 0, fringe: 0
 }
 
 /** Cubic-bezier speed curve, same convention as CSS cubic-bezier(x1,y1,x2,y2). */
@@ -29,7 +38,7 @@ export const SHAPE_KINDS = [
   'box', 'sphere', 'plane', 'cylinder', 'cone', 'pyramid', 'torus', 'ring', 'disc', 'capsule', 'gem', 'star', 'heart'
 ] as const
 export type ShapeKind = (typeof SHAPE_KINDS)[number]
-export type ObjectKind = ShapeKind | 'image' | 'camera' | 'text' | 'particles'
+export type ObjectKind = ShapeKind | 'image' | 'camera' | 'text' | 'particles' | 'model' | 'video'
 export const isShape = (k: ObjectKind): k is ShapeKind => (SHAPE_KINDS as readonly string[]).includes(k)
 
 /** How a shape's surface looks. */
@@ -50,7 +59,10 @@ export interface TextStyle {
   outlineWidth: number
   background: string
   backgroundOpacity: number
+  /** How Text reveal (and Type on/off) uncovers the text: a letter, a word or a line at a time. */
+  revealBy?: RevealBy
 }
+export type RevealBy = 'letters' | 'words' | 'lines'
 
 export interface GNode {
   id: string
@@ -95,7 +107,7 @@ export interface Variable {
 
 export type GNodeType =
   // events
-  | 'onStart' | 'everyFrame' | 'everySeconds' | 'atTime' | 'whenTrue' | 'onMessage'
+  | 'onStart' | 'everyFrame' | 'everySeconds' | 'atTime' | 'whenTrue' | 'onMessage' | 'onBeat'
   // flow
   | 'ifGate' | 'repeat' | 'wait' | 'broadcast'
   // variable actions
@@ -107,7 +119,7 @@ export type GNodeType =
   // values
   | 'getVar' | 'objectRef' | 'lastClone' | 'positionOf' | 'rotationOf' | 'sizeOf' | 'propertyOf' | 'colorOf' | 'textOf'
   | 'isVisible' | 'distance'
-  | 'time' | 'frameTime' | 'number' | 'add' | 'subtract' | 'multiply' | 'divide' | 'round' | 'abs' | 'min' | 'max'
+  | 'time' | 'frameTime' | 'beatPulse' | 'beatCount' | 'number' | 'add' | 'subtract' | 'multiply' | 'divide' | 'round' | 'abs' | 'min' | 'max'
   | 'clamp' | 'random' | 'sin'
   | 'vector' | 'splitVector'
   | 'bool' | 'compare' | 'and' | 'or' | 'not'
@@ -133,6 +145,20 @@ export interface SceneObject {
   textureId?: string
   /** How many times the texture repeats across each face; 1 when missing. */
   textureTiles?: number
+  /** 3D models: the model file (an id in `models`). */
+  modelId?: string
+  /** 3D models: which of the file's animations plays ('' or missing: none). */
+  modelAnim?: string
+  /** 3D models: animation speed, 1 = as made. */
+  modelSpeed?: number
+  /** Video panels: the video file (an id in `videos`). */
+  videoId?: string
+  /** Video panels: when on the timeline the video starts playing, in seconds. */
+  videoStart?: number
+  /** Video panels: start again from the beginning when it ends (otherwise it holds the last frame). */
+  videoLoop?: boolean
+  /** Video panels: playback speed, 1 = normal. */
+  videoSpeed?: number
   visible: boolean
   base: Record<AnimProp, number>
   tracks: Tracks
@@ -141,11 +167,19 @@ export interface SceneObject {
 }
 
 /** The three kinds of file kept in Project files. */
-export type AssetKind = 'image' | 'sound' | 'font'
+export type AssetKind = 'image' | 'sound' | 'font' | 'model' | 'video'
 
 export interface ImageAsset { id: string; name: string; dataUrl: string; width: number; height: number }
 export interface FontAsset { id: string; name: string; dataUrl: string }
-export interface SoundAsset { id: string; name: string; dataUrl: string; duration: number }
+export interface SoundAsset {
+  id: string; name: string; dataUrl: string; duration: number
+  /** Found by beat detection: tempo, and each beat's time in the sound file (seconds). */
+  bpm?: number
+  beats?: number[]
+}
+/** A 3D model file (.glb, .gltf with everything inside it, or .obj) and the names of its animations. */
+export interface ModelAsset { id: string; name: string; dataUrl: string; animations: string[] }
+export interface VideoAsset { id: string; name: string; dataUrl: string; duration: number; width: number; height: number; /** A small still for Project files. */ poster?: string }
 
 /** A piece of a sound placed on the timeline. All times in seconds. */
 export interface AudioClip {
@@ -177,6 +211,8 @@ export interface Project {
   images: Record<string, ImageAsset>
   fonts: Record<string, FontAsset>
   sounds: Record<string, SoundAsset>
+  models: Record<string, ModelAsset>
+  videos: Record<string, VideoAsset>
   clips: AudioClip[]
   objects: SceneObject[]
   cameraId: string

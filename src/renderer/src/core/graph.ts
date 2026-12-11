@@ -1,5 +1,5 @@
 import { mixColors } from './color'
-import { ANIM_PROPS, PROP_LABELS, type GNode, type GNodeType, type NodeGraph, type Resolved, type VarType, type Vec3 } from './types'
+import { ANIM_PROPS, EFFECT_PROPS, PROP_LABELS, type GNode, type GNodeType, type NodeGraph, type Resolved, type VarType, type Vec3 } from './types'
 
 /** What a block is for. Decides its look and its palette group. */
 export type NodeKind = 'event' | 'action' | 'object' | 'logic' | 'variable' | 'motion' | 'math' | 'text'
@@ -40,7 +40,7 @@ export interface NodeSpec {
 const THEN = [{ id: 'then', label: 'Then' }]
 const OBJ: Row = { id: 'obj', label: 'Object', type: 'object', def: '' }
 const PER: Row = { id: 'per', label: 'How', field: 'select', options: [['once', 'All at once'], ['second', 'Per second']], def: 'once' }
-export const PROP_OPTIONS: [string, string][] = [['scale', 'Size (all axes)'], ...ANIM_PROPS.map((p): [string, string] => [p, PROP_LABELS[p]])]
+export const PROP_OPTIONS: [string, string][] = [['scale', 'Size (all axes)'], ...ANIM_PROPS.map((p): [string, string] => [p, (EFFECT_PROPS as readonly string[]).includes(p) ? `${PROP_LABELS[p]} (camera)` : PROP_LABELS[p]])]
 export const MOTIONS: [string, string][] = [
   ['spin', 'Spin'], ['bob', 'Float up & down'], ['pulse', 'Pulse size'], ['wobble', 'Wobble'], ['orbit', 'Orbit in a circle'],
   ['shake', 'Shake'], ['bounce', 'Bounce'], ['heartbeat', 'Heartbeat'], ['flicker', 'Flicker'], ['sway', 'Sway']
@@ -60,6 +60,7 @@ export const NODE_SPECS: Record<GNodeType, NodeSpec> = {
   // ---- Events: start a chain of actions.
   onStart: ev('On start', 'Runs once, at 0s'),
   everyFrame: ev('Every frame', 'Runs on every frame of the video'),
+  onBeat: ev('On beat', 'Runs on the beat of the music on the timeline (beats are found automatically when you add a song)', [n('every', 'Every', 1, 'beats')]),
   everySeconds: ev('Every few seconds', 'Runs again and again, this many seconds apart', [n('seconds', 'Every', 1, 's')]),
   atTime: ev('At time', 'Runs once, when the video reaches this time', [n('time', 'At', 2, 's')]),
   whenTrue: ev('When it becomes true', 'Runs each time the check switches from false to true', [{ id: 'cond', label: 'Check', type: 'bool' }]),
@@ -124,6 +125,8 @@ export const NODE_SPECS: Record<GNodeType, NodeSpec> = {
   distance: val('math', 'Distance', 'How far apart two positions are', [{ id: 'a', label: 'A', type: 'vector', def: '0,0,0' }, { id: 'b', label: 'B', type: 'vector', def: '0,0,0' }], 'number'),
 
   // ---- Math
+  beatPulse: val('math', 'Beat pulse', 'Jumps to Amount on each beat of the music, then fades back to 0', [n('amount', 'Amount', 1), n('fade', 'Fade', 0.25, 's')], 'number'),
+  beatCount: val('math', 'Beats so far', 'How many beats of the music have passed', [], 'number'),
   time: val('math', 'Time', 'The current time in seconds', [], 'number'),
   frameTime: val('math', 'Frame length', 'Seconds per frame (1 ÷ frame rate)', [], 'number'),
   number: val('math', 'Number', 'A fixed number', [{ id: 'value', label: 'Value', field: 'number', def: 1 }], 'number'),
@@ -177,14 +180,14 @@ export const NODE_SPECS: Record<GNodeType, NodeSpec> = {
 }
 
 export const NODE_GROUPS: { title: string; types: GNodeType[] }[] = [
-  { title: 'Events', types: ['onStart', 'everyFrame', 'everySeconds', 'atTime', 'whenTrue', 'onMessage'] },
+  { title: 'Events', types: ['onStart', 'everyFrame', 'everySeconds', 'atTime', 'onBeat', 'whenTrue', 'onMessage'] },
   { title: 'Flow', types: ['wait', 'ifGate', 'repeat', 'broadcast'] },
   { title: 'Move and change objects', types: ['moveTo', 'moveBy', 'turnTo', 'turnBy', 'setSize', 'changeSize', 'setVisible', 'showIf', 'setColor', 'setTexture', 'setText', 'startMotion', 'stopMotion', 'setProp', 'changeProp', 'offsetProp', 'resetObject'] },
   { title: 'Clones', types: ['clone', 'deleteClone', 'lastClone'] },
   { title: 'Variables', types: ['getVar', 'setVar', 'changeVar', 'toggleVar', 'shiftColor'] },
   { title: 'Objects', types: ['objectRef', 'positionOf', 'rotationOf', 'sizeOf', 'propertyOf', 'colorOf', 'textOf', 'isVisible'] },
   { title: 'Logic', types: ['compare', 'and', 'or', 'not', 'bool'] },
-  { title: 'Math', types: ['number', 'add', 'subtract', 'multiply', 'divide', 'round', 'abs', 'min', 'max', 'clamp', 'random', 'time', 'frameTime', 'distance', 'vector', 'splitVector'] },
+  { title: 'Math', types: ['number', 'add', 'subtract', 'multiply', 'divide', 'round', 'abs', 'min', 'max', 'clamp', 'random', 'time', 'frameTime', 'beatPulse', 'beatCount', 'distance', 'vector', 'splitVector'] },
   { title: 'Text and color', types: ['text', 'join', 'color', 'mixColor'] },
   { title: 'Waves', types: ['sin', 'spin', 'bob', 'pulse', 'wobble', 'orbit', 'shake', 'bounce', 'heartbeat', 'flicker', 'sway'] }
 ]
@@ -304,6 +307,22 @@ export const strHash = (s: string): number => {
   return h
 }
 
+/** Beat times of the music on the timeline (seconds, sorted), for the beat blocks. */
+export let beatTimes: number[] = []
+export const setBeatTimes = (b: number[]): void => {
+  beatTimes = b
+}
+/** How many beats fall at or before t. */
+export function beatsUpTo(t: number): number {
+  let lo = 0, hi = beatTimes.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (beatTimes[mid] <= t + 1e-6) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
 /** A wave block's value at time x, from its settings. */
 export function waveValue(type: MotionKind | 'sin', p: (k: string, d: number) => number, x: number, handle = 'out'): number {
   switch (type) {
@@ -421,6 +440,12 @@ export function makeEvaluator(graph: NodeGraph, t: number, world: World | null, 
     let v: Val = 0
     switch (node.type) {
       case 'time': v = t; break
+      case 'beatCount': v = beatsUpTo(t); break
+      case 'beatPulse': {
+        const i = beatsUpTo(t)
+        v = i ? toNum(arg(node, 'amount'), 1) * Math.exp(-(t - beatTimes[i - 1]) / Math.max(0.01, toNum(arg(node, 'fade'), 0.25))) : 0
+        break
+      }
       case 'frameTime': v = 1 / fps; break
       case 'number': v = toNum(d.value as Val, 1); break
       case 'add': v = arith(arg(node, 'a'), arg(node, 'b'), (a, b) => a + b); break

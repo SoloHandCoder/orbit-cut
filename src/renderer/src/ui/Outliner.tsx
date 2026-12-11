@@ -1,6 +1,7 @@
+import { useShallow } from 'zustand/react/shallow'
 import { objectsUsed } from '../core/graph'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useStore } from '../store'
+import { pickForMenu, pickWith, selectionOf, useStore } from '../store'
 import { Icon, KIND_ICON } from './icons'
 import { Menu, type MenuItem } from './Menu'
 import { objectMenu, sceneMenu } from './sceneMenus'
@@ -37,7 +38,7 @@ export function Outliner(): JSX.Element {
   const scripts = useStore((s) => s.project.scripts)
   const scriptedIds = useMemo(() => new Set((scripts ?? []).filter((x) => !x.disabled).flatMap((x) => [...objectsUsed(x)])), [scripts])
   const images = useStore((s) => s.project.images)
-  const selectedId = useStore((s) => s.selectedId)
+  const selected = useStore(useShallow((s) => selectionOf(s)))
   const renamingId = useStore((s) => s.renamingId)
   const set = useStore((s) => s.set)
   const updateObject = useStore((s) => s.updateObject)
@@ -68,21 +69,21 @@ export function Outliner(): JSX.Element {
         {objects.map((o) => {
           const animated = Object.keys(o.tracks).length > 0
           const scripted = scriptedIds.has(o.id)
-          const cls = [o.id === selectedId && 'sel', !o.visible && 'hidden', dropAt?.id === o.id && (dropAt.onto ? 'drop-onto' : dropAt.after ? 'drop-after' : 'drop-before')].filter(Boolean).join(' ')
+          const cls = [selected.includes(o.id) && 'sel', !o.visible && 'hidden', dropAt?.id === o.id && (dropAt.onto ? 'drop-onto' : dropAt.after ? 'drop-after' : 'drop-before')].filter(Boolean).join(' ')
           return (
             <li
               key={o.id}
               className={cls}
-              onClick={() => set({ selectedId: o.id })}
+              onClick={(e) => pickWith(o.id, e, true)}
               onDoubleClick={() => set({ renamingId: o.id })}
               onContextMenu={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                set({ selectedId: o.id, selectedClipId: null })
+                pickForMenu(o.id)
                 setMenu({ x: e.clientX, y: e.clientY, items: objectMenu(o.id) })
               }}
               draggable={renamingId !== o.id}
-              title="Double-click to rename, drag to reorder"
+              title="Double-click to rename, drag to reorder. Ctrl-click or Shift-click to pick several."
               onDragStart={(e) => {
                 e.dataTransfer.setData(DRAG_TYPE, o.id)
                 e.dataTransfer.effectAllowed = 'move'
@@ -160,7 +161,7 @@ export function Outliner(): JSX.Element {
       {objects.length <= 1 && (
         <div className="empty-scene">
           <p>Your scene is empty.</p>
-          <p className="hint">Drop images onto the window, or use Images in the toolbar. Each image becomes a panel you can move around in 3D.</p>
+          <p className="hint">Drop pictures, videos or 3D models onto the window, or use Import in the toolbar. Each one becomes something you can move around in 3D.</p>
         </div>
       )}
     </aside>

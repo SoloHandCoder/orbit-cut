@@ -8,7 +8,7 @@ import { ensureFont, fontFamily } from '../viewport/textCanvas'
 import { LeftTabs } from './Outliner'
 
 type Filter = 'all' | AssetKind
-const FILTERS: [Filter, string][] = [['all', 'All'], ['image', 'Pictures'], ['sound', 'Sounds'], ['font', 'Fonts']]
+const FILTERS: [Filter, string][] = [['all', 'All'], ['image', 'Pictures'], ['video', 'Videos'], ['model', '3D'], ['sound', 'Sounds'], ['font', 'Fonts']]
 const fmtDur = (s: number): string => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
 
 function Rename({ name, onDone }: { name: string; onDone: (v: string | null) => void }): JSX.Element {
@@ -66,10 +66,12 @@ export function FilesPanel(): JSX.Element {
   const images = Object.values(project.images)
   const sounds = Object.values(project.sounds)
   const fonts = Object.values(project.fonts)
+  const models = Object.values(project.models)
+  const videos = Object.values(project.videos)
   const total = useMemo(
-    () => [...images, ...sounds, ...fonts].reduce((n, a) => n + dataUrlBytes(a.dataUrl), 0),
+    () => [...images, ...sounds, ...fonts, ...models, ...videos].reduce((n, a) => n + dataUrlBytes(a.dataUrl), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [project.images, project.sounds, project.fonts]
+    [project.images, project.sounds, project.fonts, project.models, project.videos]
   )
   const selected = project.objects.find((o) => o.id === selectedId)
   const shape = selected && isShape(selected.kind) ? selected : undefined
@@ -112,6 +114,18 @@ export function FilesPanel(): JSX.Element {
       return [
         { kind: 'heading', label: name },
         { label: 'Add at the playhead', icon: 'plus', onSelect: () => s.placeAsset('sound', id) },
+        { label: 'Find the beats', icon: 'beat', onSelect: () => s.detectBeats(id) },
+        ...common
+      ]
+    }
+    if (kind === 'model') {
+      return [{ kind: 'heading', label: name }, { label: 'Add to scene', icon: 'plus', onSelect: () => s.placeAsset('model', id) }, ...common]
+    }
+    if (kind === 'video') {
+      return [
+        { kind: 'heading', label: name },
+        { label: 'Add to scene at the playhead', icon: 'plus', onSelect: () => s.placeAsset('video', id) },
+        { label: 'Add its sound to the timeline', icon: 'music', onSelect: () => void s.addVideoSound(id) },
         ...common
       ]
     }
@@ -172,16 +186,21 @@ export function FilesPanel(): JSX.Element {
     e.stopPropagation()
     setOver(false)
     const files = [...e.dataTransfer.files]
-    for (const kind of ['image', 'sound', 'font'] as AssetKind[]) {
+    for (const kind of ['image', 'video', 'model', 'sound', 'font'] as AssetKind[]) {
       const these = files.filter((f) => kindOfFile(f.name) === kind)
       if (these.length) await s.addToLibrary(kind, await Promise.all(these.map(readAsDataUrl)))
     }
   }
 
   const show = (k: AssetKind): boolean => filter === 'all' || filter === k
-  const count = { all: images.length + sounds.length + fonts.length, image: images.length, sound: sounds.length, font: fonts.length }
+  const count: Record<Filter, number> = {
+    all: images.length + sounds.length + fonts.length + models.length + videos.length,
+    image: images.length, sound: sounds.length, font: fonts.length, model: models.length, video: videos.length
+  }
   const importMenu: MenuItem[] = [
     { label: 'Pictures…', icon: 'image', onSelect: () => s.importToLibrary('image') },
+    { label: 'Videos…', icon: 'video', onSelect: () => s.importToLibrary('video') },
+    { label: '3D models…', icon: 'model', onSelect: () => s.importToLibrary('model') },
     { label: 'Sounds or music…', icon: 'music', onSelect: () => s.importToLibrary('sound') },
     { label: 'Font…', icon: 'font', onSelect: () => s.importToLibrary('font') }
   ]
@@ -228,7 +247,7 @@ export function FilesPanel(): JSX.Element {
         <div className="files-empty">
           <Icon name="library" size={26} />
           <p><strong>No files yet.</strong></p>
-          <p>Drop pictures, sounds or fonts here, or press Import. They're saved in the project, and stay out of the scene until you add them.</p>
+          <p>Drop pictures, videos, 3D models, sounds or fonts here, or press Import. They're saved in the project, and stay out of the scene until you add them.</p>
         </div>
       ) : (
         <div className="files-list">
@@ -238,6 +257,26 @@ export function FilesPanel(): JSX.Element {
               <ul className="file-grid">
                 {images.map((a) =>
                   row('image', a.id, a.name, <img className="file-thumb" src={a.dataUrl} alt="" draggable={false} />, `${a.width}×${a.height}, ${fmtBytes(dataUrlBytes(a.dataUrl))}`)
+                )}
+              </ul>
+            </section>
+          )}
+          {show('video') && videos.length > 0 && (
+            <section>
+              {filter === 'all' && <h4>Videos</h4>}
+              <ul className="file-grid">
+                {videos.map((a) =>
+                  row('video', a.id, a.name, a.poster ? <img className="file-thumb" src={a.poster} alt="" draggable={false} /> : <span className="file-thumb icon"><Icon name="video" size={22} /></span>, `${fmtDur(a.duration)}, ${a.width}×${a.height}, ${fmtBytes(dataUrlBytes(a.dataUrl))}`)
+                )}
+              </ul>
+            </section>
+          )}
+          {show('model') && models.length > 0 && (
+            <section>
+              {filter === 'all' && <h4>3D models</h4>}
+              <ul className="file-rows">
+                {models.map((a) =>
+                  row('model', a.id, a.name, <span className="font-sample"><Icon name="model" size={16} /></span>, `${a.animations.length ? `${a.animations.length} ${a.animations.length === 1 ? 'animation' : 'animations'}, ` : ''}${fmtBytes(dataUrlBytes(a.dataUrl))}`)
                 )}
               </ul>
             </section>

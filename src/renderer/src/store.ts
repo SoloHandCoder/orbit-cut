@@ -1,6 +1,9 @@
+import { timelineBeats } from './core/beats'
 import { create } from 'zustand'
-import { applyTransition as applyT, type TransitionKind } from './core/transitions'
-import { imageObject, newClip, newObject, newProject, parseProject, textObject } from './core/factory'
+import { applyTransition as applyT, TRANSITIONS, transitionAllowed, type TransitionKind } from './core/transitions'
+import { imageObject, modelObject, newClip, newObject, newProject, parseProject, textObject, videoObject } from './core/factory'
+import { loadModel } from './viewport/models'
+import { probeVideo } from './viewport/videos'
 import { audio } from './audio/engine'
 import { removeKeyAt, sampleTrack, setKey, moveKey as moveK, TIME_EPS } from './core/tracks'
 import { uid } from './core/ids'
@@ -10,7 +13,11 @@ import { simInputOf } from './core/evaluate'
 import { freeScriptName, newScript, retargetScripts, scriptsOnlyFor } from './core/scripts'
 import { fromTemplate, type TemplateId } from './core/templates'
 import { contentEnd, growDuration, MAX_DURATION } from './core/timeline'
-import type { AnimProp, AssetKind, AudioClip, Ease, Finish, FontAsset, ImageAsset, ObjectKind, Project, Script, SceneObject, SoundAsset, TextStyle, Variable } from './core/types'
+import { findBeats } from './core/beats'
+
+/** Where each kind of file lives in a project. */
+const ASSET_KEY = { image: 'images', sound: 'sounds', font: 'fonts', model: 'models', video: 'videos' } as const
+import type { AnimProp, Aspect, AssetKind, AudioClip, Ease, Finish, FontAsset, ImageAsset, ModelAsset, VideoAsset, ObjectKind, Project, Script, SceneObject, SoundAsset, TextStyle, Variable } from './core/types'
 
 export type SettingsSection = 'updates' | 'general' | 'editor' | 'export' | 'performance' | 'shortcuts' | 'about'
 export type GizmoMode = 'translate' | 'rotate' | 'scale'
@@ -20,7 +27,16 @@ interface State {
   project: Project
   filePath: string | null
   dirty: boolean
+  /** Videos waiting to be exported one after another (kept until the app closes). */
+  exportQueue: ExportJobSpec[]
   selectedId: string | null
+  /** Every selected object when more than one is picked (includes selectedId). See selectionOf. */
+  selectedIds: string[]
+  /** Select an object: only it, toggle it in the selection (Ctrl), or everything between (Shift). */
+  pick: (id: string | null, mode?: 'only' | 'toggle' | 'range') => void
+  selectAll: () => void
+  /** Show or hide every selected object (or just the one given). */
+  setVisible: (ids: string[], visible: boolean) => void
   selectedKey: KeySel | null
   selectedClipId: string | null
   time: number
@@ -28,7 +44,7 @@ interface State {
   autoKey: boolean
   view: 'free' | 'camera'
   gizmo: GizmoMode
-  inspectorTab: 'properties' | 'transitions' | 'motion'
+  inspectorTab: 'properties' | 'effects' | 'transitions' | 'motion'
   /** What the left column shows: the scene list or Project files. */
   leftPanel: 'scene' | 'files'
   scriptingOpen: boolean
@@ -77,6 +93,10 @@ interface State {
   removeAsset: (kind: AssetKind, id: string) => void
   /** Wraps a picture around a shape (null takes it off). The first texture also turns the tint white. */
   setTexture: (objId: string, imageId: string | null) => void
+  /** Finds the tempo and beats of a sound (also done when a sound is added). Returns the BPM, or null. */
+  detectBeats: (soundId: string, quiet?: boolean) => Promise<number | null>
+  /** Puts a video's sound on the timeline where its first panel starts. */
+  addVideoSound: (videoId: string) => Promise<void>
   updateText: (id: string, patch: Partial<TextStyle>, history?: boolean) => void
   addFont: (f: { name: string; dataUrl: string }) => string
   addSounds: (files: { name: string; dataUrl: string }[]) => Promise<void>
@@ -88,8 +108,14 @@ interface State {
   reorderObject: (id: string, to: number) => void
   /** Jump the playhead to the previous (-1) or next (1) keyframe of the selection, or of everything. */
   jumpToKey: (dir: -1 | 1) => void
+  jumpToBeat: (dir: -1 | 1) => void
   duplicateSelected: () => void
-  applyTransition: (kind: TransitionKind, duration: number) => void
+  /** Adds a transition at the playhead to every selected object; `stagger` starts each one that much later. */
+  applyTransition: (kind: TransitionKind, duration: number, stagger?: number) => void
+  /** Spread the selected objects evenly along an axis, between the outermost two. */
+  spreadSelected: (axis: 'px' | 'py' | 'pz') => void
+  /** Give every selected object the same value. */
+  setPropMany: (ids: string[], prop: AnimProp, v: number, history?: boolean) => void
   setKeyEase: (sel: KeySel, ease: Ease) => void
   setAllEases: (objId: string, ease: Ease) => void
   moveKey: (sel: KeySel, t: number) => void
@@ -119,7 +145,7 @@ interface State {
 
 const MAX_HISTORY = 120
 /** Copied object, with the image or font it needs so it can be pasted into another project. */
-let clipboard: { obj: SceneObject; image?: ImageAsset; font?: FontAsset; scripts: Script[]; variables: Variable[] } | null = null
+let clipboard: ClipItem[] | null = null
 
 /** Variables a set of scripts reads or changes. */
 function variablesUsed(scripts: Script[], all: Variable[]): Variable[] {
@@ -127,8 +153,52 @@ function variablesUsed(scripts: Script[], all: Variable[]): Variable[] {
   for (const sc of scripts) for (const n of sc.nodes) for (const [k, v] of Object.entries(n.data)) if ((k === 'var' || k.startsWith('$')) && typeof v === 'string') ids.add(v)
   return all.filter((v) => ids.has(v.id))
 }
+/** The selection with anything that no longer exists in `p` left out (set together with p, so nothing holds a removed object). */
+function liveSelection(s: { selectedId: string | null; selectedIds: string[] }, p: Project): { selectedId: string | null; selectedIds: string[] } {
+  const has = (id: string): boolean => p.objects.some((o) => o.id === id)
+  const ids = s.selectedIds.filter(has)
+  return { selectedId: s.selectedId && has(s.selectedId) ? s.selectedId : ids[ids.length - 1] ?? null, selectedIds: ids }
+}
+
+/** A deep copy with new ids, nudged sideways along X (its keyframes too). */
+function cloneObject(src: SceneObject, shift: number): SceneObject {
+  const copy: SceneObject = JSON.parse(JSON.stringify(src))
+  copy.id = uid('o')
+  copy.base.px += shift
+  for (const p of Object.keys(copy.tracks) as AnimProp[]) {
+    copy.tracks[p] = copy.tracks[p]!.map((k) => ({ ...k, id: uid('k'), v: p === 'px' ? k.v + shift : k.v }))
+  }
+  return copy
+}
+
+/** Click-to-select with modifiers: Ctrl/Cmd toggles, Shift adds a range (or toggles in the 3D view). */
+export function pickWith(id: string, e: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean } | undefined, range = false): void {
+  const st = useStore.getState()
+  if (e?.ctrlKey || e?.metaKey) st.pick(id, 'toggle')
+  else if (e?.shiftKey) st.pick(id, range ? 'range' : 'toggle')
+  else st.pick(id, 'only')
+}
+
+/** Right-click keeps a multi-selection when it lands on one of its members. */
+export function pickForMenu(id: string): void {
+  const st = useStore.getState()
+  if (!selectionOf(st).includes(id)) st.pick(id, 'only')
+  else useStore.setState({ selectedId: id, selectedClipId: null })
+}
+
+/** One video to export: its shape, size, frame rate, quality and where it goes. */
+export interface ExportJobSpec { id: string; aspect: Aspect; res: '720p' | '1080p' | '4K'; fps: number; quality: 'high' | 'standard'; path: string }
+
+/** The selected objects: several when picked with Ctrl/Shift, else just the selected one. */
+export function selectionOf(s: { selectedId: string | null; selectedIds: string[] }): string[] {
+  if (s.selectedId && s.selectedIds.length > 1 && s.selectedIds.includes(s.selectedId)) return s.selectedIds
+  return s.selectedId ? [s.selectedId] : []
+}
+
+type ClipItem = { obj: SceneObject; image?: ImageAsset; font?: FontAsset; scripts: Script[]; variables: Variable[] }
+
 /** Editor state reset whenever a different project is loaded. */
-const FRESH = { selectedId: null, selectedScriptId: null, selectedKey: null, selectedClipId: null, time: 0, playing: false, past: [], future: [] }
+const FRESH = { selectedId: null, selectedIds: [] as string[], selectedScriptId: null, selectedKey: null, selectedClipId: null, time: 0, playing: false, past: [], future: [] }
 const keyTime = (t: number): number => Math.round(t * 1000) / 1000
 
 function loadImageSize(dataUrl: string): Promise<{ width: number; height: number }> {
@@ -144,7 +214,34 @@ export const useStore = create<State>()((set, get) => ({
   project: newProject(),
   filePath: null,
   dirty: false,
+  exportQueue: [],
   selectedId: null,
+  selectedIds: [],
+  pick: (id, mode = 'only') => {
+    const s = get()
+    if (!id) return set({ selectedId: null, selectedIds: [], selectedKey: null })
+    const cam = s.project.cameraId
+    const cur = selectionOf(s).filter((x) => x !== cam)
+    if (mode === 'toggle' && id !== cam) {
+      const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
+      return set({ selectedIds: next, selectedId: next.includes(id) ? id : next[next.length - 1] ?? null, selectedKey: null, selectedClipId: null })
+    }
+    if (mode === 'range' && id !== cam && s.selectedId && s.selectedId !== cam) {
+      const order = s.project.objects.map((o) => o.id)
+      const a = order.indexOf(s.selectedId), b = order.indexOf(id)
+      if (a >= 0 && b >= 0) {
+        const range = order.slice(Math.min(a, b), Math.max(a, b) + 1).filter((x) => x !== cam)
+        return set({ selectedIds: [...new Set([...cur, ...range])], selectedId: id, selectedKey: null, selectedClipId: null })
+      }
+    }
+    set({ selectedId: id, selectedIds: [id], selectedClipId: null })
+  },
+  selectAll: () => {
+    const ids = get().project.objects.filter((o) => o.id !== get().project.cameraId).map((o) => o.id)
+    set({ selectedIds: ids, selectedId: ids[ids.length - 1] ?? null, selectedKey: null, selectedClipId: null })
+  },
+  setVisible: (ids, visible) =>
+    get().edit((p) => ({ ...p, objects: p.objects.map((o) => (ids.includes(o.id) ? { ...o, visible } : o)) })),
   selectedKey: null,
   selectedClipId: null,
   time: 0,
@@ -177,13 +274,13 @@ export const useStore = create<State>()((set, get) => ({
     set((s) => {
       const prev = s.past[s.past.length - 1]
       if (!prev) return {}
-      return { project: prev, past: s.past.slice(0, -1), future: [s.project, ...s.future], dirty: true }
+      return { project: prev, past: s.past.slice(0, -1), future: [s.project, ...s.future], dirty: true, ...liveSelection(s, prev) }
     }),
   redo: () =>
     set((s) => {
       const next = s.future[0]
       if (!next) return {}
-      return { project: next, future: s.future.slice(1), past: [...s.past, s.project], dirty: true }
+      return { project: next, future: s.future.slice(1), past: [...s.past, s.project], dirty: true, ...liveSelection(s, next) }
     }),
 
   updateObject: (id, fn, history = true) =>
@@ -236,44 +333,43 @@ export const useStore = create<State>()((set, get) => ({
   },
 
   copySelected: () => {
-    const { selectedId, project } = get()
-    const o = project.objects.find((x) => x.id === selectedId)
-    if (!o || o.kind === 'camera') return
-    const font = o.text && project.fonts[o.text.font]
-    const scripts: Script[] = JSON.parse(JSON.stringify(scriptsOnlyFor(project.scripts ?? [], o.id)))
-    clipboard = {
-      obj: JSON.parse(JSON.stringify(o)),
-      image: o.imageId ? project.images[o.imageId] : undefined,
-      font: font || undefined,
-      scripts,
-      variables: variablesUsed(scripts, project.variables ?? [])
-    }
+    const { project } = get()
+    const objs = selectionOf(get()).map((id) => project.objects.find((x) => x.id === id)).filter((o): o is SceneObject => !!o && o.kind !== 'camera')
+    if (!objs.length) return
+    clipboard = objs.map((o) => {
+      const font = o.text && project.fonts[o.text.font]
+      const scripts: Script[] = JSON.parse(JSON.stringify(scriptsOnlyFor(project.scripts ?? [], o.id)))
+      return {
+        obj: JSON.parse(JSON.stringify(o)),
+        image: o.imageId ? project.images[o.imageId] : undefined,
+        font: font || undefined,
+        scripts,
+        variables: variablesUsed(scripts, project.variables ?? [])
+      }
+    })
+    const label = objs.length === 1 ? objs[0].name : `${objs.length} objects`
     // Replace an old picture on the system clipboard, so Ctrl+V pastes this object.
-    window.api?.clipboardWriteText?.(`Orbit Cut: ${o.name}`).catch(() => {})
-    get().flash(`Copied ${o.name}`)
+    window.api?.clipboardWriteText?.(`Orbit Cut: ${label}`).catch(() => {})
+    get().flash(`Copied ${label}`)
   },
   canPaste: () => clipboard !== null,
   paste: () => {
-    if (!clipboard) return
-    const { obj, image, font, scripts, variables } = clipboard
-    const copy: SceneObject = JSON.parse(JSON.stringify(obj))
-    copy.id = uid('o')
-    const shift = 0.4
-    copy.base.px += shift
-    for (const p of Object.keys(copy.tracks) as AnimProp[]) {
-      copy.tracks[p] = copy.tracks[p]!.map((k) => ({ ...k, id: uid('k'), v: p === 'px' ? k.v + shift : k.v }))
-    }
-    get().edit((p) => ({
-      ...p,
-      // Bring the image or font along when pasting into a different project.
-      images: image && !p.images[image.id] ? { ...p.images, [image.id]: image } : p.images,
-      fonts: font && !p.fonts[font.id] ? { ...p.fonts, [font.id]: font } : p.fonts,
-      objects: [...p.objects, copy],
-      // Scripts that only worked on the copied object come along, working on the copy.
-      scripts: [...(p.scripts ?? []), ...retargetScripts(scripts, obj, copy, uid)],
-      variables: [...(p.variables ?? []), ...variables.filter((v) => !(p.variables ?? []).some((x) => x.id === v.id))]
-    }))
-    set({ selectedId: copy.id })
+    if (!clipboard?.length) return
+    const items = clipboard
+    const copies = items.map(({ obj }) => cloneObject(obj, 0.4))
+    get().edit((p) => {
+      let images = p.images, fonts = p.fonts, scripts = [...(p.scripts ?? [])], variables = [...(p.variables ?? [])]
+      items.forEach(({ obj, image, font, scripts: own, variables: vars }, i) => {
+        // Bring the image or font along when pasting into a different project.
+        if (image && !images[image.id]) images = { ...images, [image.id]: image }
+        if (font && !fonts[font.id]) fonts = { ...fonts, [font.id]: font }
+        // Scripts that only worked on the copied object come along, working on the copy.
+        scripts = [...scripts, ...retargetScripts(own, obj, copies[i], uid)]
+        variables = [...variables, ...vars.filter((v) => !variables.some((x) => x.id === v.id))]
+      })
+      return { ...p, images, fonts, objects: [...p.objects, ...copies], scripts, variables }
+    })
+    set({ selectedId: copies[copies.length - 1].id, selectedIds: copies.map((c) => c.id) })
   },
 
   resetTransform: (id, part) => {
@@ -353,6 +449,31 @@ export const useStore = create<State>()((set, get) => ({
       }
       if (sounds.length) get().edit((p) => ({ ...p, sounds: { ...p.sounds, ...Object.fromEntries(sounds.map((x) => [x.id, x])) } }))
       ids.push(...sounds.map((x) => x.id))
+      for (const x of sounds) void get().detectBeats(x.id, true)
+    } else if (kind === 'model') {
+      const models: ModelAsset[] = []
+      for (const f of files) {
+        const id = uid('mdl')
+        try {
+          const m = await loadModel(id, f.dataUrl)
+          models.push({ id, name: f.name, dataUrl: f.dataUrl, animations: m.animations.map((a, i) => a.name || `Animation ${i + 1}`) })
+        } catch {
+          get().flash(`"${f.name}" could not be read. Use .glb, or a .gltf or .obj with everything in one file.`)
+        }
+      }
+      if (models.length) get().edit((p) => ({ ...p, models: { ...p.models, ...Object.fromEntries(models.map((x) => [x.id, x])) } }))
+      ids.push(...models.map((x) => x.id))
+    } else if (kind === 'video') {
+      const videos: VideoAsset[] = []
+      for (const f of files) {
+        try {
+          videos.push({ id: uid('vid'), name: f.name, dataUrl: f.dataUrl, ...(await probeVideo(f.dataUrl)) })
+        } catch {
+          get().flash(`"${f.name}" can't be played here. Try an MP4 (H.264) or WebM video.`)
+        }
+      }
+      if (videos.length) get().edit((p) => ({ ...p, videos: { ...p.videos, ...Object.fromEntries(videos.map((x) => [x.id, x])) } }))
+      ids.push(...videos.map((x) => x.id))
     } else {
       for (const f of files) ids.push(get().addFont(f))
     }
@@ -362,7 +483,12 @@ export const useStore = create<State>()((set, get) => ({
 
   importToLibrary: async (kind) => {
     const api = window.api
-    const files = kind === 'image' ? await api.importImages() : kind === 'sound' ? await api.importAudio() : [await api.importFont()].filter((x): x is { name: string; dataUrl: string } => !!x)
+    const files =
+      kind === 'image' ? await api.importImages()
+      : kind === 'sound' ? await api.importAudio()
+      : kind === 'model' ? await api.importModels()
+      : kind === 'video' ? await api.importVideos()
+      : [await api.importFont()].filter((x): x is { name: string; dataUrl: string } => !!x)
     return files.length ? get().addToLibrary(kind, files) : []
   },
 
@@ -380,6 +506,11 @@ export const useStore = create<State>()((set, get) => ({
       const clip = newClip(snd, Math.round(get().time * 1000) / 1000)
       get().edit((p) => ({ ...p, clips: [...p.clips, clip] }))
       set({ selectedClipId: clip.id, selectedKey: null })
+    } else if (kind === 'model' || kind === 'video') {
+      const o = kind === 'model' ? (p0.models[id] ? modelObject(p0.models[id]) : null) : p0.videos[id] ? videoObject(p0.videos[id], Math.round(get().time * 1000) / 1000) : null
+      if (!o) return
+      get().edit((p) => ({ ...p, objects: [...p.objects, o] }))
+      set({ selectedId: o.id, inspectorTab: 'properties' })
     } else {
       const f = p0.fonts[id]
       if (!f) return
@@ -396,7 +527,7 @@ export const useStore = create<State>()((set, get) => ({
 
   renameAsset: (kind, id, name) =>
     get().edit((p) => {
-      const key = kind === 'image' ? 'images' : kind === 'sound' ? 'sounds' : 'fonts'
+      const key = ASSET_KEY[kind]
       const bag = p[key] as Record<string, { name: string }>
       if (!bag[id] || !name.trim()) return p
       return { ...p, [key]: { ...bag, [id]: { ...bag[id], name: name.trim() } } }
@@ -414,6 +545,12 @@ export const useStore = create<State>()((set, get) => ({
           objects: p.objects.filter((o) => !(o.kind === 'image' && o.imageId === id)).map((o) => (o.textureId === id ? { ...o, textureId: undefined } : o))
         }
       }
+      if (kind === 'model' || kind === 'video') {
+        const key = ASSET_KEY[kind]
+        const bag = { ...p[key] }
+        delete bag[id]
+        return { ...p, [key]: bag, objects: p.objects.filter((o) => (kind === 'model' ? o.modelId : o.videoId) !== id) }
+      }
       if (kind === 'sound') {
         const sounds = { ...p.sounds }
         delete sounds[id]
@@ -426,6 +563,47 @@ export const useStore = create<State>()((set, get) => ({
     const { selectedId, selectedClipId, project } = get()
     if (selectedId && !project.objects.some((o) => o.id === selectedId)) set({ selectedId: null })
     if (selectedClipId && !project.clips.some((c) => c.id === selectedClipId)) set({ selectedClipId: null })
+  },
+
+  detectBeats: async (soundId, quiet = false) => {
+    const snd = get().project.sounds[soundId]
+    if (!snd) return null
+    let info: ReturnType<typeof findBeats> = null
+    try {
+      const buf = await audio.load(snd)
+      const chans = Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, i) => buf.getChannelData(i))
+      info = findBeats(chans, buf.sampleRate, buf.duration)
+    } catch {
+      info = null
+    }
+    // Stored without an undo step: it's a fact about the file, not an edit.
+    set((st) => {
+      const cur = st.project.sounds[soundId]
+      if (!cur) return {}
+      return { project: { ...st.project, sounds: { ...st.project.sounds, [soundId]: { ...cur, bpm: info?.bpm, beats: info?.beats ?? [] } } } }
+    })
+    if (!quiet) get().flash(info ? `${snd.name}: ${info.bpm} BPM, ${info.beats.length} beats` : `No steady beat found in ${snd.name}`)
+    return info?.bpm ?? null
+  },
+
+  addVideoSound: async (videoId) => {
+    const v = get().project.videos[videoId]
+    if (!v) return
+    const id = uid('snd')
+    let duration = 0
+    try {
+      duration = (await audio.load({ id, dataUrl: v.dataUrl })).duration
+    } catch {
+      get().flash(`"${v.name}" has no sound that can be used`)
+      return
+    }
+    const snd: SoundAsset = { id, name: `${v.name} (sound)`, dataUrl: v.dataUrl, duration }
+    const panel = get().project.objects.find((o) => o.videoId === videoId)
+    const clip = newClip(snd, panel?.videoStart ?? 0)
+    get().edit((p) => ({ ...p, sounds: { ...p.sounds, [id]: snd }, clips: [...p.clips, clip] }))
+    set({ selectedClipId: clip.id })
+    void get().detectBeats(id, true)
+    get().flash(`Added the sound of ${v.name} to the timeline`)
   },
 
   setTexture: (objId, imageId) =>
@@ -473,6 +651,7 @@ export const useStore = create<State>()((set, get) => ({
       const clip = newClip(sound, start)
       get().edit((p) => ({ ...p, sounds: { ...p.sounds, [id]: sound }, clips: [...p.clips, clip] }))
       set({ selectedClipId: clip.id, selectedKey: null })
+      void get().detectBeats(id, true)
     }
   },
 
@@ -493,36 +672,58 @@ export const useStore = create<State>()((set, get) => ({
   },
 
   removeSelected: () => {
-    const { selectedId, project, selectedClipId } = get()
+    const { project, selectedClipId } = get()
     if (selectedClipId) return get().removeClip(selectedClipId)
-    if (!selectedId || selectedId === project.cameraId) return
-    get().edit((p) => ({ ...p, objects: p.objects.filter((o) => o.id !== selectedId) }))
-    set({ selectedId: null, selectedKey: null })
+    const ids = selectionOf(get()).filter((id) => id !== project.cameraId)
+    if (!ids.length) return
+    // Let go of the selection first, so the gizmo never holds an object that is gone.
+    set({ selectedId: null, selectedIds: [], selectedKey: null })
+    get().edit((p) => ({ ...p, objects: p.objects.filter((o) => !ids.includes(o.id)) }))
   },
 
   duplicateSelected: () => {
-    const { selectedId, project } = get()
-    const src = project.objects.find((o) => o.id === selectedId)
-    if (!src || src.kind === 'camera') return
-    const copy: SceneObject = JSON.parse(JSON.stringify(src))
-    copy.id = uid('o')
-    copy.name = `${src.name} copy`
-    copy.base.px += 0.5
-    for (const p of Object.keys(copy.tracks) as AnimProp[]) {
-      copy.tracks[p] = copy.tracks[p]!.map((k) => ({ ...k, id: uid('k'), v: p === 'px' ? k.v + 0.5 : k.v }))
-    }
+    const { project } = get()
+    const srcs = selectionOf(get()).map((id) => project.objects.find((o) => o.id === id)).filter((o): o is SceneObject => !!o && o.kind !== 'camera')
+    if (!srcs.length) return
+    const copies = srcs.map((src) => ({ ...cloneObject(src, 0.5), name: `${src.name} copy` }))
     get().edit((p) => ({
       ...p,
-      objects: [...p.objects, copy],
-      scripts: [...(p.scripts ?? []), ...retargetScripts(scriptsOnlyFor(p.scripts ?? [], src.id), src, copy, uid)]
+      objects: [...p.objects, ...copies],
+      scripts: [...(p.scripts ?? []), ...srcs.flatMap((src, i) => retargetScripts(scriptsOnlyFor(p.scripts ?? [], src.id), src, copies[i], uid))]
     }))
-    set({ selectedId: copy.id })
+    set({ selectedId: copies[copies.length - 1].id, selectedIds: copies.map((c) => c.id) })
   },
 
-  applyTransition: (kind, duration) => {
-    const { selectedId, time } = get()
-    if (!selectedId) return
-    get().updateObject(selectedId, (o) => applyT(o, kind, keyTime(time), duration))
+  applyTransition: (kind, duration, stagger = 0) => {
+    const { time, project } = get()
+    const ids = selectionOf(get()).filter((id) => {
+      const o = project.objects.find((x) => x.id === id)
+      return !!o && (id !== project.cameraId || selectionOf(get()).length === 1) && transitionAllowed(TRANSITIONS[kind], o.kind)
+    })
+    if (!ids.length) return
+    get().edit((p) => ({
+      ...p,
+      objects: p.objects.map((o) => {
+        const i = ids.indexOf(o.id)
+        return i < 0 ? o : applyT(o, kind, keyTime(time + i * stagger), duration)
+      })
+    }))
+  },
+
+  spreadSelected: (axis) => {
+    const s = get()
+    const objs = selectionOf(s).map((id) => s.project.objects.find((o) => o.id === id)).filter((o): o is SceneObject => !!o && o.id !== s.project.cameraId)
+    if (objs.length < 3) return
+    const at = (o: SceneObject): number => evaluateObject(o, s.time)[axis]
+    const sorted = [...objs].sort((a, b) => at(a) - at(b))
+    const lo = at(sorted[0]), hi = at(sorted[sorted.length - 1])
+    s.beginEdit()
+    sorted.forEach((o, i) => get().setProp(o.id, axis, +(lo + ((hi - lo) * i) / (sorted.length - 1)).toFixed(3), false))
+  },
+
+  setPropMany: (ids, prop, v, history = true) => {
+    if (history) get().beginEdit()
+    for (const id of ids) get().setProp(id, prop, v, false)
   },
 
   setKeyEase: (sel, ease) =>
@@ -571,6 +772,14 @@ export const useStore = create<State>()((set, get) => ({
     const s = get()
     const objs = s.selectedId ? s.project.objects.filter((o) => o.id === s.selectedId) : s.project.objects
     const times = [...new Set(objs.flatMap((o) => Object.values(o.tracks).flatMap((k) => (k ?? []).map((x) => x.t))))].sort((a, b) => a - b)
+    const eps = 1e-3
+    const t = dir > 0 ? times.find((x) => x > s.time + eps) : [...times].reverse().find((x) => x < s.time - eps)
+    if (t !== undefined) set({ time: t, playing: false })
+  },
+
+  jumpToBeat: (dir) => {
+    const s = get()
+    const times = timelineBeats(s.project.clips, s.project.sounds)
     const eps = 1e-3
     const t = dir > 0 ? times.find((x) => x > s.time + eps) : [...times].reverse().find((x) => x < s.time - eps)
     if (t !== undefined) set({ time: t, playing: false })
@@ -635,7 +844,11 @@ export const useStore = create<State>()((set, get) => ({
     try {
       const p = parseProject(json)
       set({ ...FRESH, project: p, filePath: path, dirty: !!opts?.dirty, welcomeOpen: false })
-      for (const snd of Object.values(p.sounds)) audio.load(snd).catch(() => {})
+      for (const snd of Object.values(p.sounds)) {
+        audio.load(snd).catch(() => {})
+        // Projects from before 0.8 have no beats stored: find them once, quietly.
+        if (!snd.beats) void get().detectBeats(snd.id, true)
+      }
       return true
     } catch (e) {
       alert(`Could not open project: ${(e as Error).message}`)

@@ -1,6 +1,6 @@
 import { migrateObjectGraph } from './scripts'
 import { uid } from './ids'
-import { DEFAULT_VALUES, type AudioClip, type ImageAsset, type ObjectKind, type Project, type SceneObject, type SoundAsset, type TextStyle } from './types'
+import { DEFAULT_VALUES, type AudioClip, type ImageAsset, type ModelAsset, type VideoAsset, type ObjectKind, type Project, type SceneObject, type SoundAsset, type TextStyle } from './types'
 
 export const DEFAULT_TEXT: TextStyle = {
   content: 'Your text', font: 'Segoe UI', weight: 700, italic: false, color: '#ffffff', align: 'center',
@@ -19,7 +19,7 @@ export function newObject(kind: ObjectKind, extra: Partial<SceneObject> = {}): S
   const names: Record<ObjectKind, string> = {
     image: 'Image', box: 'Box', sphere: 'Sphere', plane: 'Plane', camera: 'Camera', text: 'Text',
     cylinder: 'Cylinder', cone: 'Cone', pyramid: 'Pyramid', torus: 'Torus', ring: 'Ring', disc: 'Disc',
-    capsule: 'Capsule', gem: 'Gem', star: 'Star', heart: 'Heart', particles: 'Star field'
+    capsule: 'Capsule', gem: 'Gem', star: 'Star', heart: 'Heart', particles: 'Star field', model: '3D model', video: 'Video'
   }
   return {
     id: uid('o'), name: names[kind], kind, color: '#7c5cff', visible: true,
@@ -37,13 +37,27 @@ export function imageObject(img: ImageAsset): SceneObject {
   return o
 }
 
+export function modelObject(m: ModelAsset): SceneObject {
+  return newObject('model', { name: m.name, modelId: m.id, modelAnim: m.animations[0] ?? '', modelSpeed: 1, color: '#ffffff' })
+}
+
+export function videoObject(v: VideoAsset, start = 0): SceneObject {
+  const o = newObject('video', { name: v.name, videoId: v.id, videoStart: start, videoLoop: true, videoSpeed: 1, color: '#ffffff' })
+  const aspect = v.width / Math.max(1, v.height)
+  const h = 2.4
+  o.base.sx = +(h * aspect).toFixed(3)
+  o.base.sy = h
+  o.base.sz = 1
+  return o
+}
+
 export function newProject(): Project {
   const cam = newObject('camera', { name: 'Camera' })
   cam.base.pz = 8
   cam.base.py = 0.5
   return {
     version: 1, name: 'Untitled', duration: 6, fps: 30, aspect: '16:9', background: '#0d0f1a',
-    images: {}, fonts: {}, sounds: {}, clips: [], objects: [cam], cameraId: cam.id, variables: [], scripts: []
+    images: {}, fonts: {}, sounds: {}, models: {}, videos: {}, clips: [], objects: [cam], cameraId: cam.id, variables: [], scripts: []
   }
 }
 
@@ -64,6 +78,8 @@ export function parseProject(json: string): Project {
   p.images ??= {}
   p.fonts ??= {}
   p.sounds ??= {}
+  p.models ??= {}
+  p.videos ??= {}
   p.clips ??= []
   p.variables ??= []
   p.scripts ??= []

@@ -89,7 +89,7 @@ export function AudioLanes({ pps, labelW, width, snap }: { pps: number; labelW: 
       {clips.length === 0 && (
         <div className="tl-row audio empty">
           <div className="tl-label muted" style={{ width: labelW }}>No audio yet</div>
-          <div className="tl-lane" style={{ width }}><span className="lane-hint">Drop a song or sound here, or use Audio in the toolbar.</span></div>
+          <div className="tl-lane" style={{ width }}><span className="lane-hint">Drop a song or sound here, or use Import, then Audio, in the toolbar.</span></div>
         </div>
       )}
       {clips.map((c) => {

@@ -17,8 +17,8 @@ export const BEHAVIORS: Record<BehaviorKind, { label: string }> = {
 }
 
 /** Ready-made scripts. Each works on one object and makes its own variables, named after it. */
-export type RecipeKind = 'colorCycle' | 'blink' | 'appearAt' | 'countUp' | 'switchEvery' | 'cloneRow' | 'counterText' | 'wanderAround'
-export const RECIPES: Record<RecipeKind, { label: string; help: string; text?: boolean }> = {
+export type RecipeKind = 'colorCycle' | 'blink' | 'appearAt' | 'countUp' | 'switchEvery' | 'cloneRow' | 'counterText' | 'wanderAround' | 'beatPulse' | 'beatColor' | 'beatFlash'
+export const RECIPES: Record<RecipeKind, { label: string; help: string; text?: boolean; camera?: boolean }> = {
   colorCycle: { label: 'Change color every second', help: 'A color variable that turns around the color wheel each second' },
   blink: { label: 'Blink on and off', help: 'Hides and shows the object every half second' },
   appearAt: { label: 'Appear at 2s', help: 'Hidden at the start, shows up at 2 seconds' },
@@ -26,7 +26,10 @@ export const RECIPES: Record<RecipeKind, { label: string; help: string; text?: b
   switchEvery: { label: 'Switch on and off', help: 'A true/false variable that flips every 2 seconds and shows the object only while it is true' },
   cloneRow: { label: 'Make a row of copies', help: 'Clones the object 4 times, one every half second, each further to the right' },
   counterText: { label: 'Count on screen', help: 'A text that counts up every second: "Score: 1", "Score: 2"…', text: true },
-  wanderAround: { label: 'Wander around', help: 'Moves to a new random spot every second, and waits in between' }
+  wanderAround: { label: 'Wander around', help: 'Moves to a new random spot every second, and waits in between' },
+  beatPulse: { label: 'Pulse on the beat', help: 'Grows a little on every beat of the music, then settles back' },
+  beatColor: { label: 'New color every beat', help: 'Turns around the color wheel on every beat of the music' },
+  beatFlash: { label: 'Camera flash on the beat', help: 'The camera glows (bloom) on every beat of the music. Works on any object: it always flashes the camera', camera: true }
 }
 
 export interface MkId { (prefix: string): string }
@@ -56,7 +59,7 @@ class Builder {
   }
 }
 
-export interface ObjInfo { id: string; name: string; color: string }
+export interface ObjInfo { id: string; name: string; color: string; cameraId?: string }
 
 export function newScript(name: string, mkId: MkId, graph: Partial<NodeGraph> = {}): Script {
   return { id: mkId('s'), name, nodes: graph.nodes ?? [], edges: graph.edges ?? [] }
@@ -75,6 +78,31 @@ export function recipeScript(kind: RecipeKind, obj: ObjInfo, mkId: MkId): { scri
   const b = new Builder(mkId)
   const o = obj.id
   switch (kind) {
+    case 'beatPulse': {
+      const ev = b.node('everyFrame', 0, 0)
+      const pulse = b.node('beatPulse', 0, 1, { amount: 0.25, fade: 0.2 })
+      const off = b.node('offsetProp', 1, 0, { obj: o, prop: 'scale' })
+      b.then(ev, off)
+      b.wire(pulse, 'out', off, 'value')
+      break
+    }
+    case 'beatColor': {
+      const v = b.variable(`${obj.name} color`, 'color', obj.color)
+      const ev = b.node('onBeat', 0, 0, { every: 1 })
+      const sh = b.node('shiftColor', 1, 0, { var: v, hue: 45 })
+      const set = b.node('setColor', 2, 0, { obj: o, $color: v })
+      b.then(ev, sh)
+      b.then(sh, set)
+      break
+    }
+    case 'beatFlash': {
+      const ev = b.node('everyFrame', 0, 0)
+      const pulse = b.node('beatPulse', 0, 1, { amount: 1.6, fade: 0.18 })
+      const off = b.node('offsetProp', 1, 0, { obj: obj.cameraId ?? o, prop: 'bloom' })
+      b.then(ev, off)
+      b.wire(pulse, 'out', off, 'value')
+      break
+    }
     case 'colorCycle': {
       const v = b.variable(`${obj.name} color`, 'color', obj.color)
       const ev = b.node('everySeconds', 0, 0, { seconds: 1 })

@@ -10,6 +10,7 @@ interface ScriptState {
   scripts: Script[]
   variables: Variable[]
   fps: number
+  beats: number[]
   selectedId: string | null
   selectedScriptId: string | null
   cameraId: string
@@ -28,11 +29,11 @@ interface ScriptState {
 }
 
 /** The scripting window runs the same script runtime, so it can show live values. */
-const syncSim = (s: Pick<ScriptState, 'objects' | 'scripts' | 'variables' | 'fps'>): void =>
-  setSimInput({ objects: s.objects, scripts: s.scripts, variables: s.variables, fps: s.fps })
+const syncSim = (s: Pick<ScriptState, 'objects' | 'scripts' | 'variables' | 'fps' | 'beats'>): void =>
+  setSimInput({ objects: s.objects, scripts: s.scripts, variables: s.variables, fps: s.fps, beats: s.beats })
 
 export const useScript = create<ScriptState>()((set, get) => ({
-  connected: false, objects: [], images: [], scripts: [], variables: [], fps: 30, selectedId: null, selectedScriptId: null, cameraId: '',
+  connected: false, objects: [], images: [], scripts: [], variables: [], fps: 30, beats: [], selectedId: null, selectedScriptId: null, cameraId: '',
   time: 0, playing: false, duration: 6, canUndo: false, canRedo: false,
   send: (m) => window.api.toMain(m),
   // Optimistic: show changes now, the main window confirms with a state message.
@@ -74,7 +75,7 @@ export function startScriptSync(): () => void {
     const m = raw as ToScripting
     if (m.type === 'state') {
       useScript.setState({
-        connected: true, objects: m.objects, images: m.images, scripts: m.scripts, variables: m.variables, fps: m.fps, selectedId: m.selectedId,
+        connected: true, objects: m.objects, images: m.images, scripts: m.scripts, variables: m.variables, fps: m.fps, beats: m.beats, selectedId: m.selectedId,
         selectedScriptId: m.selectedScriptId, cameraId: m.cameraId, canUndo: m.canUndo, canRedo: m.canRedo
       })
       syncSim(m)

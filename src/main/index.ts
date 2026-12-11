@@ -347,6 +347,20 @@ ipcMain.handle('audio:import', async () => {
   }))
 })
 
+const MODEL_MIME: Record<string, string> = { '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.obj': 'model/obj' }
+const VIDEO_MIME: Record<string, string> = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska' }
+/** Opens files of one kind and returns them as data URLs (they are saved inside the project). */
+const importAs = (name: string, mime: Record<string, string>) => async (): Promise<{ name: string; dataUrl: string }[]> => {
+  const r = await dialog.showOpenDialog(win!, { filters: [{ name, extensions: Object.keys(mime).map((e) => e.slice(1)) }], properties: ['openFile', 'multiSelections'] })
+  if (r.canceled) return []
+  return Promise.all(r.filePaths.map(async (p) => {
+    const ext = extname(p).toLowerCase()
+    return { name: basename(p, ext), dataUrl: `data:${mime[ext] ?? 'application/octet-stream'};base64,${(await readFile(p)).toString('base64')}` }
+  }))
+}
+ipcMain.handle('models:import', importAs('3D models', MODEL_MIME))
+ipcMain.handle('videos:import', importAs('Videos', VIDEO_MIME))
+
 const FONT_MIME: Record<string, string> = { '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff': 'font/woff', '.woff2': 'font/woff2' }
 ipcMain.handle('font:import', async () => {
   const r = await dialog.showOpenDialog(win!, { filters: [{ name: 'Fonts', extensions: ['ttf', 'otf', 'woff', 'woff2'] }], properties: ['openFile'] })

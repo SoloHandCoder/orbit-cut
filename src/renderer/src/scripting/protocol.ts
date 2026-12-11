@@ -21,6 +21,8 @@ export type ToScripting =
       scripts: Script[]
       variables: Variable[]
       fps: number
+      /** Beat times of the music on the timeline. */
+      beats: number[]
       selectedId: string | null
       selectedScriptId: string | null
       cameraId: string

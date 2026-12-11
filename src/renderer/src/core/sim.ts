@@ -1,6 +1,6 @@
 import { shiftColor } from './color'
 import {
-  coerce, makeEvaluator, MOTION_TARGETS, NODE_SPECS, objVal, toColor, toNum, toObj, toText, toVec, truthy, waveValue,
+  beatsUpTo, coerce, makeEvaluator, MOTION_TARGETS, NODE_SPECS, objVal, setBeatTimes, toColor, toNum, toObj, toText, toVec, truthy, waveValue,
   type MotionKind, type Val, type World
 } from './graph'
 import { sampleTrack } from './tracks'
@@ -28,6 +28,8 @@ export interface SimInput {
   scripts: Script[]
   variables?: Variable[]
   fps: number
+  /** Beat times of the music on the timeline, for On beat and the beat blocks. */
+  beats?: number[]
 }
 
 export interface Motion { kind: MotionKind; amount: number; speed: number; start: number }
@@ -66,7 +68,7 @@ export interface SimState {
   pending: { s: string; n: string; tick: number }[]
 }
 
-const EVENT_ORDER: Partial<Record<GNodeType, number>> = { onStart: 0, atTime: 1, everySeconds: 2, whenTrue: 3, everyFrame: 4 }
+const EVENT_ORDER: Partial<Record<GNodeType, number>> = { onStart: 0, atTime: 1, everySeconds: 2, onBeat: 3, whenTrue: 4, everyFrame: 5 }
 /** Most blocks one frame may run, so a runaway Repeat can't freeze the app. */
 const STEP_BUDGET = 5000
 /** How deep one chain may go within a frame (each block run inside the one before it). */
@@ -415,6 +417,13 @@ function step(p: Prepared, state: SimState, tick: number): void {
           fire = tick > 0 && Math.floor(time / s + eps) > Math.floor(prev / s + eps)
           break
         }
+        case 'onBeat': {
+          const every = Math.max(1, Math.round(toNum(makeEvaluator(sc.script, time, world, fps).arg(ev, 'every'), 1)))
+          const before = tick === 0 ? 0 : beatsUpTo(prev), now = beatsUpTo(time)
+          // Fires on beats 1, 1+every, 1+2·every… (counting from the first beat).
+          for (let b = before + 1; b <= now; b++) if ((b - 1) % every === 0) fire = true
+          break
+        }
         case 'atTime': {
           const E = makeEvaluator(sc.script, time, world, fps)
           const at = Math.max(0, toNum(E.arg(ev, 'time'), 2))
@@ -437,6 +446,7 @@ const tickOf = (t: number, fps: number): number => Math.max(0, Math.floor(t * fp
 
 /** The script state at time t, computed from scratch (used by tests; the app uses simAt). */
 export function simulate(input: SimInput, t: number): SimState {
+  setBeatTimes(input.beats ?? [])
   const s = initialState(input)
   if (!hasEvents(input)) return s
   const p = prepare(input)
@@ -465,6 +475,7 @@ function sign(input: SimInput): string {
   if (!hasEvents(input)) return JSON.stringify(['none', input.variables ?? []])
   return JSON.stringify([
     input.fps,
+    input.beats ?? [],
     input.variables ?? [],
     input.objects.map((o) => [o.id, o.name, o.visible, o.color, o.text, o.base, o.tracks]),
     input.scripts.map((s) => [s.id, s.disabled ?? false, s.nodes.map((n) => [n.id, n.type, n.data]), s.edges.map((e) => [e.source, e.sourceHandle, e.target, e.targetHandle])])
@@ -474,6 +485,7 @@ function sign(input: SimInput): string {
 /** Tells the runtime about the scene. Cheap to call often: nothing resets unless something that matters changed. */
 export function setSimInput(input: SimInput): void {
   if (input === current) return
+  setBeatTimes(input.beats ?? [])
   const sig = sign(input)
   current = input
   if (sig === signature) {

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useStore } from '../store'
+import { selectionOf, useStore } from '../store'
+import { useShallow } from 'zustand/react/shallow'
 import { evaluateObject } from '../core/evaluate'
 import { TIME_EPS } from '../core/tracks'
 import { isShape, PROP_LABELS, type AnimProp, type Aspect, type BackgroundFit, type Finish, type SceneObject } from '../core/types'
@@ -12,6 +13,7 @@ import { BehaviorsPanel } from './BehaviorsPanel'
 import { TextControls } from './TextControls'
 import { Icon, KIND_ICON } from './icons'
 import { ColorField } from './ColorField'
+import { EffectsPanel } from './EffectsPanel'
 
 const GROUPS: { title: string; props: AnimProp[]; step: number; camera?: boolean; object?: boolean; text?: boolean }[] = [
   { title: 'Text reveal', props: ['reveal'], step: 0.02, object: true, text: true },
@@ -24,7 +26,7 @@ const GROUPS: { title: string; props: AnimProp[]; step: number; camera?: boolean
   { title: 'Field of view', props: ['fov'], step: 1, camera: true }
 ]
 
-function KeyButton({ obj, prop }: { obj: SceneObject; prop: AnimProp }): JSX.Element {
+export function KeyButton({ obj, prop }: { obj: SceneObject; prop: AnimProp }): JSX.Element {
   const time = useStore((s) => s.time)
   const toggleKey = useStore((s) => s.toggleKey)
   const keys = obj.tracks[prop]
@@ -47,6 +49,8 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
   return (
     <>
       {obj.kind === 'text' && <TextControls obj={obj} />}
+      {obj.kind === 'model' && <ModelControls obj={obj} />}
+      {obj.kind === 'video' && <VideoControls obj={obj} />}
       {GROUPS.filter((g) => (isCam ? !g.object : !g.camera && (!g.text || obj.kind === 'text'))).map((g) => (
         <div className="prop-group" key={g.title}>
           <label>{g.title}</label>
@@ -108,6 +112,72 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
         </div>
       )}
       {obj.kind === 'particles' && <p className="hint">A field of stars to fly the camera through. Scale spreads it out, Opacity dims it. Add Flicker in Motion for twinkling.</p>}
+    </>
+  )
+}
+
+/** Which built-in animation a 3D model plays, and how fast. */
+function ModelControls({ obj }: { obj: SceneObject }): JSX.Element {
+  const model = useStore((s) => (obj.modelId ? s.project.models[obj.modelId] : undefined))
+  const { updateObject, beginEdit } = useStore.getState()
+  if (!model) return <p className="hint">This model's file is missing from Project files.</p>
+  return (
+    <>
+      <div className="prop-group">
+        <label>Animation</label>
+        {model.animations.length ? (
+          <select value={obj.modelAnim ?? ''} onChange={(e) => updateObject(obj.id, (o) => ({ ...o, modelAnim: e.target.value || undefined }))}>
+            <option value="">Still (no animation)</option>
+            {model.animations.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+        ) : (
+          <span className="muted">This model has no animations</span>
+        )}
+      </div>
+      {!!obj.modelAnim && (
+        <div className="prop-group">
+          <label>Animation speed</label>
+          <NumberField value={obj.modelSpeed ?? 1} step={0.05} digits={2} min={0} max={10} onBegin={beginEdit} onChange={(v, final) => updateObject(obj.id, (o) => ({ ...o, modelSpeed: v }), final)} />
+        </div>
+      )}
+    </>
+  )
+}
+
+/** When a video panel starts, whether it loops, and its speed. */
+function VideoControls({ obj }: { obj: SceneObject }): JSX.Element {
+  const video = useStore((s) => (obj.videoId ? s.project.videos[obj.videoId] : undefined))
+  const time = useStore((s) => s.time)
+  const hasSound = useStore((s) => s.project.clips.some((c) => s.project.sounds[c.soundId]?.name === `${video?.name ?? ''} (sound)`))
+  const { updateObject, beginEdit, addVideoSound } = useStore.getState()
+  if (!video) return <p className="hint">This video's file is missing from Project files.</p>
+  const up = (k: 'videoStart' | 'videoSpeed') => (v: number, final: boolean) => updateObject(obj.id, (o) => ({ ...o, [k]: v }), final)
+  return (
+    <>
+      <div className="prop-group">
+        <label>Starts playing at</label>
+        <div className="inline">
+          <NumberField value={obj.videoStart ?? 0} step={0.1} digits={2} min={0} onBegin={beginEdit} onChange={up('videoStart')} />
+          <button className="tb-btn" onClick={() => updateObject(obj.id, (o) => ({ ...o, videoStart: Math.round(time * 1000) / 1000 }))} title="Start the video at the playhead">At playhead</button>
+        </div>
+      </div>
+      <div className="prop-group">
+        <label>Speed</label>
+        <NumberField value={obj.videoSpeed ?? 1} step={0.05} digits={2} min={0.1} max={4} onBegin={beginEdit} onChange={up('videoSpeed')} />
+      </div>
+      <div className="prop-group">
+        <label>When it ends</label>
+        <div className="seg small" role="radiogroup" aria-label="When the video ends">
+          <button role="radio" aria-checked={!obj.videoLoop} className={!obj.videoLoop ? 'on' : ''} onClick={() => updateObject(obj.id, (o) => ({ ...o, videoLoop: false }))}>Hold last frame</button>
+          <button role="radio" aria-checked={!!obj.videoLoop} className={obj.videoLoop ? 'on' : ''} onClick={() => updateObject(obj.id, (o) => ({ ...o, videoLoop: true }))}>Loop</button>
+        </div>
+      </div>
+      <p className="hint">{video.width}×{video.height}, {video.duration.toFixed(1)}s. The video's own sound isn't played unless you add it to the timeline.</p>
+      {!hasSound && (
+        <div className="row buttons">
+          <button onClick={() => addVideoSound(video.id)}><Icon name="music" size={14} /> Add its sound to the timeline</button>
+        </div>
+      )}
     </>
   )
 }
@@ -203,7 +273,10 @@ function ObjectInspector({ obj }: { obj: SceneObject }): JSX.Element {
   const tab = useStore((s) => s.inspectorTab)
   const isCam = useStore((s) => s.project.cameraId === obj.id)
   const { set, updateObject, removeSelected, duplicateSelected } = useStore.getState()
-  const tabs = [['properties', 'Properties'], ['transitions', 'Transitions'], ['motion', 'Motion']] as const
+  const tabs = isCam
+    ? ([['properties', 'Properties'], ['effects', 'Effects'], ['transitions', 'Transitions'], ['motion', 'Motion']] as const)
+    : ([['properties', 'Properties'], ['transitions', 'Transitions'], ['motion', 'Motion']] as const)
+  const shown = !isCam && tab === 'effects' ? 'properties' : tab
   return (
     <>
       <div className="obj-head">
@@ -218,19 +291,95 @@ function ObjectInspector({ obj }: { obj: SceneObject }): JSX.Element {
       </div>
       <div className="tabs" role="tablist">
         {tabs.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => set({ inspectorTab: k })}>{label}</button>
+          <button key={k} role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => set({ inspectorTab: k })}>{label}</button>
         ))}
       </div>
-      {tab === 'properties' && <div className="tab-body"><ObjectProperties obj={obj} /></div>}
-      {tab === 'transitions' && <TransitionsPanel />}
-      {tab === 'motion' && <BehaviorsPanel obj={obj} />}
+      {shown === 'properties' && <div className="tab-body"><ObjectProperties obj={obj} /></div>}
+      {shown === 'effects' && <EffectsPanel obj={obj} />}
+      {shown === 'transitions' && <TransitionsPanel />}
+      {shown === 'motion' && <BehaviorsPanel obj={obj} />}
     </>
   )
 }
 
 export function Inspector(): JSX.Element {
   const obj = useStore((s) => s.project.objects.find((o) => o.id === s.selectedId))
-  return <aside className="panel inspector">{obj ? <ObjectInspector obj={obj} /> : <ProjectSettings />}</aside>
+  const many = useStore((s) => selectionOf(s).length > 1)
+  return <aside className="panel inspector">{many ? <MultiInspector /> : obj ? <ObjectInspector obj={obj} /> : <ProjectSettings />}</aside>
+}
+
+/** Several objects picked at once (Ctrl/Shift-click or Ctrl+A). */
+function MultiInspector(): JSX.Element {
+  const ids = useStore(useShallow((s) => selectionOf(s)))
+  const objects = useStore((s) => s.project.objects)
+  const time = useStore((s) => s.time)
+  const tab = useStore((s) => s.inspectorTab)
+  const { set, pick, removeSelected, duplicateSelected, copySelected, setVisible, spreadSelected, setPropMany, beginEdit, edit } = useStore.getState()
+  const sel = ids.map((id) => objects.find((o) => o.id === id)).filter((o): o is SceneObject => !!o)
+  const shown = tab === 'transitions' ? 'transitions' : 'properties'
+  const allHidden = sel.every((o) => !o.visible)
+  const colorable = sel.filter((o) => o.kind !== 'image' && o.kind !== 'text' && o.kind !== 'camera')
+  const first = sel[sel.length - 1]
+  const opacity = first ? evaluateObject(first, time).opacity : 1
+  return (
+    <>
+      <div className="obj-head">
+        <span className="thumb icon"><Icon name="select" /></span>
+        <strong className="multi-title">{sel.length} objects</strong>
+        <button className="icon-btn ghost" title="Copy all (Ctrl+C)" onClick={copySelected}><Icon name="copy" /></button>
+        <button className="icon-btn ghost" title="Duplicate all (Ctrl+D)" onClick={duplicateSelected}><Icon name="plus" /></button>
+        <button className="icon-btn ghost danger" title="Delete all (Del)" onClick={removeSelected}><Icon name="trash" /></button>
+      </div>
+      <div className="tabs" role="tablist">
+        {([['properties', 'Properties'], ['transitions', 'Transitions']] as const).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => set({ inspectorTab: k })}>{label}</button>
+        ))}
+      </div>
+      {shown === 'transitions' ? (
+        <TransitionsPanel />
+      ) : (
+        <div className="tab-body">
+          <ul className="multi-list" aria-label="Selected objects">
+            {sel.map((o) => (
+              <li key={o.id}>
+                <Icon name={KIND_ICON[o.kind]} size={13} />
+                <button className="link-btn" title="Select only this one" onClick={() => pick(o.id)}>{o.name}</button>
+                <button className="icon-btn small ghost" title="Leave this one out" aria-label={`Leave ${o.name} out`} onClick={() => pick(o.id, 'toggle')}><Icon name="close" size={11} /></button>
+              </li>
+            ))}
+          </ul>
+          <p className="hint">Drag the arrows in the 3D view to move, turn or resize them together. Ctrl-click to add or leave out more.</p>
+          <div className="prop-group">
+            <label>Opacity for all</label>
+            <NumberField value={opacity} step={0.02} digits={2} min={0} max={1} onBegin={beginEdit} onChange={(v) => setPropMany(ids, 'opacity', v, false)} />
+          </div>
+          {colorable.length > 0 && (
+            <div className="prop-group">
+              <label>Color for all</label>
+              <ColorField
+                label="Color for all"
+                showHex
+                value={colorable[colorable.length - 1].color}
+                onBegin={beginEdit}
+                onChange={(c) => edit((p) => ({ ...p, objects: p.objects.map((o) => (colorable.some((x) => x.id === o.id) ? { ...o, color: c } : o)) }), false)}
+              />
+            </div>
+          )}
+          <div className="prop-group">
+            <label>Arrange</label>
+            <div className="seg small wrap">
+              <button disabled={sel.length < 3} title="Space them evenly from left to right" onClick={() => spreadSelected('px')}>Spread across</button>
+              <button disabled={sel.length < 3} title="Space them evenly from bottom to top" onClick={() => spreadSelected('py')}>Spread up</button>
+              <button disabled={sel.length < 3} title="Space them evenly from back to front" onClick={() => spreadSelected('pz')}>Spread in depth</button>
+            </div>
+          </div>
+          <div className="row buttons">
+            <button onClick={() => setVisible(ids, allHidden)}><Icon name={allHidden ? 'eye' : 'eyeOff'} size={14} /> {allHidden ? 'Show all' : 'Hide all'}</button>
+          </div>
+        </div>
+      )}
+    </>
+  )
 }
 
 /** A picture from Project files wrapped around a shape, and how often it repeats. */

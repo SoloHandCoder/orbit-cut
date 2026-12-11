@@ -1,8 +1,9 @@
+import { useShallow } from 'zustand/react/shallow'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls, TransformControls, Grid } from '@react-three/drei'
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { useStore } from '../store'
+import { pickForMenu, selectionOf, useStore } from '../store'
 import { evaluateObject } from '../core/evaluate'
 import { sampleTrack } from '../core/tracks'
 import type { AnimProp } from '../core/types'
@@ -12,6 +13,7 @@ import { objectMenu, sceneMenu } from '../ui/sceneMenus'
 import { applyAll } from './registry'
 import { ASPECT_RATIO } from './applyTransform'
 import { setExportContext } from './exporter'
+import { fxActive, fxValues, PostFx } from './postfx'
 import { backgroundTexture, onBackgroundLoaded } from './background'
 import { playbackTick } from '../audio/playback'
 import { useSettings } from '../appSettings'
@@ -41,6 +43,28 @@ const R2D = 180 / Math.PI
 const freeCam = new THREE.PerspectiveCamera(45, 1, 0.05, 2000)
 freeCam.position.set(7, 5, 11)
 freeCam.layers.enable(HELPER_LAYER)
+
+/**
+ * Draws the view. Camera effects show in Camera view; the free view always shows the plain scene.
+ * Owning the render (priority 1) means react-three-fiber no longer draws on its own.
+ */
+function Render(): null {
+  const gl = useThree((s) => s.gl)
+  const size = useThree((s) => s.size)
+  const viewport = useThree((s) => s.viewport)
+  const fx = useMemo(() => new PostFx(gl), [gl])
+  useEffect(() => () => fx.dispose(), [fx])
+  useEffect(() => fx.setSize(size.width, size.height, viewport.dpr), [fx, size.width, size.height, viewport.dpr])
+  useFrame(({ scene, camera }) => {
+    const s = useStore.getState()
+    if (s.exporting) return
+    const cam = s.view === 'camera' ? s.project.objects.find((o) => o.id === s.project.cameraId) : undefined
+    const v = cam ? fxValues(evaluateObject(cam, s.time), s.time) : null
+    if (v && fxActive(v)) fx.draw(scene, camera, v)
+    else gl.render(scene, camera)
+  }, 1)
+  return null
+}
 
 function Driver(): null {
   useFrame((_, delta) => {
@@ -154,6 +178,32 @@ function CameraSwitch(): null {
   return null
 }
 
+/** Outlines every selected object other than the one with the gizmo, so a multi-selection is visible. */
+function SelectionBoxes(): JSX.Element | null {
+  const ids = useStore(useShallow((s) => selectionOf(s).filter((id) => id !== s.selectedId)))
+  const exporting = useStore((s) => s.exporting)
+  const helpers = useMemo(
+    () =>
+      ids.map(() => {
+        const h = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color('#9d7bff'))
+        h.layers.set(HELPER_LAYER)
+        h.raycast = () => {}
+        return h
+      }),
+    [ids]
+  )
+  useEffect(() => () => helpers.forEach((h) => h.dispose()), [helpers])
+  useFrame(() => {
+    helpers.forEach((h, i) => {
+      const m = meshRefs.get(ids[i])
+      h.visible = !!m && m.visible
+      if (m) h.box.setFromObject(m)
+    })
+  })
+  if (!ids.length || exporting) return null
+  return <>{helpers.map((h, i) => <primitive key={ids[i]} object={h} />)}</>
+}
+
 function Gizmo(): JSX.Element | null {
   const selectedId = useStore((s) => s.selectedId)
   const mode = useStore((s) => s.gizmo)
@@ -169,6 +219,8 @@ function Gizmo(): JSX.Element | null {
     return () => cancelAnimationFrame(id)
   }, [selectedId, objects])
   if (!target || !selectedId || (view === 'camera' && isCam)) return null
+  // Until the new mesh is picked up, don't hold on to one that may have just been removed.
+  if (meshRefs.get(selectedId) !== target || !target.parent) return null
 
   const onChange = (): void => {
     const s = useStore.getState()
@@ -184,11 +236,21 @@ function Gizmo(): JSX.Element | null {
             rx: mesh.rotation.x * R2D, ry: mesh.rotation.y * R2D, rz: mesh.rotation.z * R2D,
             sx: mesh.scale.x, sy: mesh.scale.y, sz: mesh.scale.z
           }
+    // Everything else that is selected moves, turns or grows by the same amount.
+    const others = selectionOf(s).filter((id) => id !== selectedId && id !== s.project.cameraId)
     for (const [p, v] of Object.entries(now) as [AnimProp, number][]) {
       const delta = v - r[p]
       if (Math.abs(delta) < 1e-5) continue
       const base = sampleTrack(obj.tracks[p], s.time, obj.base[p])
       s.setProp(selectedId, p, +(base + delta).toFixed(4), false)
+      for (const id of others) {
+        const o = useStore.getState().project.objects.find((x) => x.id === id)
+        if (!o) continue
+        const ob = sampleTrack(o.tracks[p], s.time, o.base[p])
+        // Scale grows in proportion, so small and big things stay in step.
+        const next = p[0] === 's' && Math.abs(r[p]) > 1e-6 ? ob * (v / r[p]) : ob + delta
+        useStore.getState().setProp(id, p, +next.toFixed(4), false)
+      }
     }
   }
 
@@ -256,7 +318,7 @@ export function Viewport(): JSX.Element {
         rightDown.current = null
         if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4 || exporting) return
         const id = pickAt(e.clientX, e.clientY)
-        if (id) useStore.getState().set({ selectedId: id, selectedClipId: null })
+        if (id) pickForMenu(id)
         setMenu({ x: e.clientX, y: e.clientY, items: id ? objectMenu(id) : sceneMenu(groundAt(e.clientX, e.clientY)) })
       }}
       onContextMenu={(e) => e.preventDefault()}
@@ -279,12 +341,14 @@ export function Viewport(): JSX.Element {
           )}
           <SceneObjects showHelpers={view === 'free' && !exporting} />
           {!exporting && <Gizmo />}
+          {view === 'free' && <SelectionBoxes />}
           {view === 'free' && <OrbitControls makeDefault enableDamping dampingFactor={0.12} />}
           <StudioLight />
           <Picker />
           <FocusOnSelected />
           <CameraSwitch />
           <Driver />
+          <Render />
         </Canvas>
         {view === 'camera' && guides && !exporting && (
           <div className="guides" aria-hidden>

@@ -2,11 +2,17 @@ import { useStore } from '../store'
 import { useState } from 'react'
 import { Icon } from './icons'
 import { Menu } from './Menu'
-import { addItems } from './sceneMenus'
+import { importAndPlace, shapeItems } from './sceneMenus'
 
 export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
   const s = useStore()
-  const [shapes, setShapes] = useState<{ x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<'import' | 'shapes' | null>(null)
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const open = (which: 'import' | 'shapes', e: React.MouseEvent): void => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setAt({ x: r.left, y: r.bottom + 4 })
+    setMenu(menu === which ? null : which)
+  }
   return (
     <header className="toolbar">
       <div className="brand" title="Orbit Cut">
@@ -31,24 +37,38 @@ export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
       </nav>
 
       <nav className="tb-group" aria-label="Add">
-        <button className="tb-btn" onClick={async () => s.addImages(await window.api.importImages())} title="Import images as panels (Ctrl+I)">
-          <Icon name="image" /> Images
+        <button
+          className={`tb-btn ${menu === 'import' ? 'on' : ''}`}
+          aria-haspopup="menu"
+          aria-expanded={menu === 'import'}
+          onClick={(e) => open('import', e)}
+          title="Bring in pictures, videos, 3D models or sound"
+        >
+          <Icon name="image" /> Import
         </button>
         <button className="tb-btn" onClick={s.addText} title="Add text (T)"><Icon name="text" /> Text</button>
-        <button className="tb-btn" onClick={async () => s.addSounds(await window.api.importAudio())} title="Import music or sound"><Icon name="music" /> Audio</button>
         <button
-          className={`tb-btn ${shapes ? 'on' : ''}`}
+          className={`tb-btn ${menu === 'shapes' ? 'on' : ''}`}
           aria-haspopup="menu"
-          aria-expanded={!!shapes}
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect()
-            setShapes(shapes ? null : { x: r.left, y: r.bottom + 4 })
-          }}
+          aria-expanded={menu === 'shapes'}
+          onClick={(e) => open('shapes', e)}
           title="Add a shape or a star field (or right-click the 3D view)"
         >
           <Icon name="shapes" /> Shapes
         </button>
-        {shapes && <Menu x={shapes.x} y={shapes.y} items={addItems().slice(4)} onClose={() => setShapes(null)} />}
+        {menu && at && (
+          <Menu
+            x={at.x}
+            y={at.y}
+            items={menu === 'shapes' ? shapeItems() : [
+              { label: 'Images…', icon: 'image', shortcut: 'Ctrl+I', onSelect: async () => s.addImages(await window.api.importImages()) },
+              { label: 'Video…', icon: 'video', onSelect: () => void importAndPlace('video') },
+              { label: '3D model…', icon: 'model', onSelect: () => void importAndPlace('model') },
+              { label: 'Audio…', icon: 'music', onSelect: async () => s.addSounds(await window.api.importAudio()) }
+            ]}
+            onClose={() => setMenu(null)}
+          />
+        )}
       </nav>
 
       <nav className="tb-group seg" aria-label="Gizmo">

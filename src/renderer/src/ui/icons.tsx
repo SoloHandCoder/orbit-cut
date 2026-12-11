@@ -155,6 +155,12 @@ const P: Record<string, string> = {
 
 // New blocks: a few drawn here, the rest reuse a close match.
 const EXTRA: Record<string, string> = {
+  model: 'M8 1.8 13.5 5v6L8 14.2 2.5 11V5zM2.5 5 8 8.2 13.5 5M8 8.2v6',
+  video: 'M2 4h8.5v8H2zM10.5 7l3.5-2v6l-3.5-2',
+  beat: 'M1.5 8h2.5l1.5-4.5 2.5 9 2-6.5 1.2 2H14.5',
+  effects: 'M8 2v2.5M8 11.5V14M2 8h2.5M11.5 8H14M3.8 3.8l1.8 1.8M10.4 10.4l1.8 1.8M3.8 12.2l1.8-1.8M10.4 5.6l1.8-1.8M8 6.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6z',
+  select: 'M2.5 2.5h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3M2.5 5.5v5M13.5 5.5v5M5.5 2.5h5M5.5 13.5h5',
+  queue: 'M2.5 4h11M2.5 8h11M2.5 12h7M12 10.5v3M10.5 12h3',
   wait: 'M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM6 5.5v5M10 5.5v5',
   broadcast: 'M2.5 8h3l5-4v8l-5-4M12.5 5.5a3.5 3.5 0 0 1 0 5',
   onMessage: 'M2 3.5h12v7H6.5L3.5 13v-2.5H2z',
@@ -193,7 +199,7 @@ const EXTRA: Record<string, string> = {
 const ALIAS: Record<string, string> = {
   moveBy: 'move', turnTo: 'rotate', turnBy: 'rotate', rotationOf: 'rotate', changeSize: 'scale', setColor: 'color', colorOf: 'color',
   showIf: 'eye', setProp: 'sliders', changeProp: 'sliders', offsetProp: 'sliders', propertyOf: 'sliders', text: 'text',
-  'recipe-cloneRow': 'clone', 'recipe-counterText': 'setText', 'recipe-wanderAround': 'moveTo'
+  'recipe-cloneRow': 'clone', 'recipe-beatPulse': 'beat', 'recipe-beatColor': 'beat', 'recipe-beatFlash': 'effects', onBeat: 'beat', beatPulse: 'beat', beatCount: 'beat', 'recipe-counterText': 'setText', 'recipe-wanderAround': 'moveTo'
 }
 for (const [k, v] of Object.entries(EXTRA)) (P as Record<string, string>)[k] ??= v
 for (const [k, v] of Object.entries(ALIAS)) (P as Record<string, string>)[k] ??= (P as Record<string, string>)[v] ?? EXTRA[v]
@@ -203,7 +209,7 @@ export type IconName = keyof typeof P
 export const KIND_ICON: Record<ObjectKind, string> = {
   image: 'image', box: 'box', sphere: 'sphere', plane: 'plane', camera: 'camera', text: 'text',
   cylinder: 'cylinder', cone: 'cone', pyramid: 'pyramid', torus: 'torus', ring: 'ring', disc: 'disc',
-  capsule: 'capsule', gem: 'gem', star: 'star', heart: 'heart', particles: 'particles'
+  capsule: 'capsule', gem: 'gem', star: 'star', heart: 'heart', particles: 'particles', model: 'model', video: 'video'
 }
 
 export function Icon({ name, size = 16, ...rest }: { name: IconName | string; size?: number } & SVGProps<SVGSVGElement>): JSX.Element {

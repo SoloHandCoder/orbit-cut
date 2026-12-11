@@ -30,10 +30,20 @@ export function ClipPanel({ id }: { id: string }): JSX.Element | null {
         <NumberField value={clip.fadeIn} step={0.05} digits={2} min={0} max={clip.length} onBegin={beginEdit} onChange={up('fadeIn')} />
         <label>Fade out</label>
         <NumberField value={clip.fadeOut} step={0.05} digits={2} min={0} max={clip.length} onBegin={beginEdit} onChange={up('fadeOut')} />
+        <label>Beats</label>
+        <div className="inline">
+          {sound?.beats?.length ? (
+            <span className="beat-readout"><Icon name="beat" size={13} /> {Math.round(sound.bpm ?? 0)} BPM, {sound.beats.length} beats</span>
+          ) : (
+            <span className="muted">None found</span>
+          )}
+          <button className="tb-btn" onClick={() => void useStore.getState().detectBeats(clip.soundId)} title="Listen to the song again and mark its beats on the timeline">Find beats</button>
+        </div>
       </div>
       {end > duration + 0.05 && (
         <p className="hint">This clip runs {(end - duration).toFixed(1)}s past the end of your video, so the export cuts it there.</p>
       )}
+      {!!sound?.beats?.length && <p className="hint">Beats show as small marks on the ruler. Keyframes and the playhead snap to them; hold Alt to place freely. Press [ and ] to jump between beats.</p>}
       <div className="row buttons">
         <button onClick={() => updateClip(clip.id, { muted: !clip.muted })}><Icon name={clip.muted ? 'volume' : 'mute'} size={14} /> {clip.muted ? 'Unmute' : 'Mute'}</button>
         {Math.abs(end - duration) > 0.05 && <button onClick={fitDurationToAudio}>Make video as long as the audio</button>}
