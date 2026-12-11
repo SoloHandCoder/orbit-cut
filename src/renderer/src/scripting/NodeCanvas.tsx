@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   ReactFlow, Background, Handle, Position, useReactFlow, MiniMap, Panel,
-  type Node, type Edge, type NodeChangeset, type EdgeChangeset, type Connection, type NodeProps
+  type Node, type Edge, type NodeChangeset, type EdgeChangeset, type Connection, type NodeProps,
+  useNodesInitialized
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import {
@@ -388,11 +389,17 @@ export function NodeCanvas({ graphKey, graph, values, onChange, onReady, variabl
     })
   }, [graph])
 
-  // Fit the view when switching scripts.
+  // Fit the view when switching scripts, once React Flow has measured the blocks (a fit before that
+  // uses guessed sizes and can leave blocks cut off at the edge).
+  const nodesReady = useNodesInitialized()
+  const fitPending = useRef(true)
+  useEffect(() => { fitPending.current = true }, [graphKey])
   useEffect(() => {
-    const t = setTimeout(() => rf.fitView({ maxZoom: 1, minZoom: 0.55, padding: '15%', duration: 200 }), 60)
+    if (!fitPending.current || (!nodesReady && graph.nodes.length > 0)) return
+    fitPending.current = false
+    const t = setTimeout(() => rf.fitView({ maxZoom: 1, minZoom: 0.4, padding: '12%', duration: 200 }), 30)
     return () => clearTimeout(t)
-  }, [graphKey, rf])
+  }, [graphKey, nodesReady, graph.nodes.length, rf])
 
   const add = useCallback((type: GNodeType, position: { x: number; y: number }, data: Record<string, number | string> = {}) => {
     const n: GNode = { id: uid('n'), type, position, data: { ...defaultData(type), ...data } }

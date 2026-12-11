@@ -101,14 +101,14 @@ export function Workspace({ panels }: { panels: Record<Tab, ReactNode> }): JSX.E
   return (
     <div className="workspace" ref={root}>
       <div className="ws-top">
-        {has('left') && area('left', { width: sizes.leftWidth })}
+        {has('left') && area('left', { width: sizes.leftWidth, maxWidth: '28%' })}
         {has('left') && <div className="ws-split x" role="separator" aria-orientation="vertical" aria-label="Resize the left side" onPointerDown={(e) => startResize('leftWidth', e)} />}
         {area('center')}
         {has('right') && <div className="ws-split x" role="separator" aria-orientation="vertical" aria-label="Resize the right side" onPointerDown={(e) => startResize('rightWidth', e)} />}
-        {has('right') && area('right', { width: sizes.rightWidth })}
+        {has('right') && area('right', { width: sizes.rightWidth, maxWidth: '32%' })}
       </div>
       {has('bottom') && <div className="ws-split y" role="separator" aria-orientation="horizontal" aria-label="Resize the bottom" onPointerDown={(e) => startResize('bottomHeight', e)} />}
-      {has('bottom') && area('bottom', { height: sizes.bottomHeight })}
+      {has('bottom') && area('bottom', { height: sizes.bottomHeight, maxHeight: '42%' })}
       {drag && <DropOverlay drag={drag} root={root.current} layout={layout} sizes={sizes} />}
     </div>
   )

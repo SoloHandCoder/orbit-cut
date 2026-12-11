@@ -96,7 +96,7 @@ export function ScriptingApp({ docked = false }: { docked?: boolean }): JSX.Elem
       <header className="sw-bar">
         <div className="sw-title">
           <strong>Scripting</strong>
-          {script && <span className="muted">{script.name}</span>}
+          {script && <span className="muted sw-name" title={script.name}>{script.name}</span>}
           {script && (
             <label className="sw-switch" title="Switch this script off to see the video without it. The blocks stay.">
               <input type="checkbox" checked={!script.disabled} onChange={(e) => s.updateScript({ ...script, disabled: !e.target.checked })} />

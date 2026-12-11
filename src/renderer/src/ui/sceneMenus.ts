@@ -108,7 +108,7 @@ export function objectMenu(id: string): MenuItem[] {
     { label: 'Copy', icon: 'copy', shortcut: 'Ctrl+C', onSelect: () => { select(); st().copySelected() } },
     { label: 'Paste', icon: 'paste', shortcut: 'Ctrl+V', disabled: !s.canPaste(), onSelect: () => st().paste() },
     { label: 'Duplicate', icon: 'copy', shortcut: 'Ctrl+D', onSelect: () => { select(); st().duplicateSelected() } },
-    { label: 'Rename', shortcut: 'F2', onSelect: () => st().set({ selectedId: id, renamingId: id }) },
+    { label: 'Rename', icon: 'text', shortcut: 'F2', onSelect: () => st().set({ selectedId: id, renamingId: id }) },
     { label: o.visible ? 'Hide' : 'Show', icon: o.visible ? 'eyeOff' : 'eye', onSelect: () => st().updateObject(id, (x) => ({ ...x, visible: !x.visible })) },
     { label: 'Focus', icon: 'target', shortcut: 'F', onSelect: () => { select(); st().focusSelected() } },
     { kind: 'separator' },

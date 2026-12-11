@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from './icons'
 
 export type MenuItem =
@@ -129,9 +130,11 @@ export function Menu({ items, x, y, onClose }: { items: MenuItem[]; x: number; y
       window.removeEventListener('resize', close)
     }
   }, [onClose])
-  return (
+  // On the page itself, so no panel can clip it or paint over it.
+  return createPortal(
     <div className="menu-layer" onPointerDown={(e) => e.target === e.currentTarget && onClose()} onContextMenu={(e) => { e.preventDefault(); onClose() }}>
       <MenuList items={items} x={x} y={y} depth={0} onClose={onClose} closeAll={onClose} />
-    </div>
+    </div>,
+    document.body
   )
 }

@@ -47,7 +47,7 @@ export function EffectsPanel({ obj }: { obj: SceneObject }): JSX.Element {
         <label>Looks</label>
         <div className="looks" role="group" aria-label="Looks">
           {LOOKS.map((l) => (
-            <button key={l.name} className="tb-btn" onClick={() => applyLook(l.values)}>{l.name}</button>
+            <button key={l.name} className={`look ${EFFECT_PROPS.every((p) => Math.abs(((r as Record<string, number>)[p] ?? 0) - (l.values[p] ?? 0)) < 1e-3) ? 'on' : ''}`} aria-pressed={EFFECT_PROPS.every((p) => Math.abs(((r as Record<string, number>)[p] ?? 0) - (l.values[p] ?? 0)) < 1e-3)} onClick={() => applyLook(l.values)}>{l.name}</button>
           ))}
         </div>
       </div>
