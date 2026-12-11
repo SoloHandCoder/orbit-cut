@@ -133,8 +133,9 @@ const gif = (input, output, { start = 0, dur, width, fps }) =>
   // Scripting window
   await page.click('.outliner >> text=Glow')
   const [sw] = await Promise.all([app.waitForEvent('window'), page.click('.toolbar >> text=Scripting')])
-  await sw.waitForSelector('.gnode')
+  await sw.waitForSelector('.sw-palette')
   await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.getTitle().includes('Scripting')); w?.setContentSize(1280, 760) })
+  await sw.locator('select[aria-label="Recipes for"]').selectOption({ label: 'Glow' })
   await sw.click('.palette-item >> text=Wobble')
   await sw.waitForTimeout(300)
   await page.evaluate(() => window.__orbit.getState().set({ time: 2.2 }))

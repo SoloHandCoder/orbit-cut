@@ -125,30 +125,32 @@ await sw.setViewportSize({ width: 1200, height: 760 }).catch(() => {})
 await sw.waitForSelector('.gnode', { timeout: 15000 })
 await sw.waitForTimeout(600)
 await shot(sw, '05-scripting')
-// add a Wave block by clicking it in the palette, and a Float preset
-await sw.click('.palette-item >> text=Wave')
-await sw.click('.palette-item >> text=Float up & down')
+// add a Wave block and a Float preset (its own script)
+await sw.fill('.palette-search', 'Wave')
+await sw.click('.palette-item.block >> text="Wave"')
+await sw.fill('.palette-search', '')
+await sw.waitForTimeout(300)
+// change the Spin script's speed to 2× and check the main window got it
+await sw.click('.script-row >> text=spin forever')
 await sw.waitForTimeout(400)
-// change Spin speed to 180 and check the main window got it
-const speed = sw.locator('.gnode', { hasText: 'Spin' }).locator('input').first()
-await speed.fill('180')
+const speed = sw.locator('.gnode', { hasText: 'Start motion' }).locator('input[aria-label="Speed"]')
+await speed.fill('2')
+await speed.press('Enter')
 await sw.waitForTimeout(300)
 const synced = await page.evaluate(() => {
   const s = window.__orbit.getState()
-  const o = s.project.objects.find((x) => x.id === s.selectedId)
-  return { types: o.graph.nodes.map((n) => n.type), speed: o.graph.nodes.find((n) => n.type === 'spin')?.data.speed }
+  const all = s.project.scripts.flatMap((x) => x.nodes)
+  return { scripts: s.project.scripts.map((x) => x.name), types: all.map((n) => n.type), speed: all.find((n) => n.type === 'startMotion')?.data.speed }
 })
 console.log('synced to main window:', JSON.stringify(synced))
-if (synced.speed !== 180 || !synced.types.includes('sin') || !synced.types.includes('bob')) throw new Error('scripting window did not sync')
-// switching object in the scripting window selects it in the editor
+if (synced.speed !== 2 || !synced.types.includes('sin')) throw new Error('scripting window did not sync')
+// clicking an object in the scripting window selects it in the editor
 await sw.click('.sw-objects >> text=Fractal')
 await sw.waitForTimeout(300)
 const sel = await page.evaluate(() => { const s = window.__orbit.getState(); return s.project.objects.find((o) => o.id === s.selectedId)?.name })
 console.log('selected in main after clicking in scripting window:', sel)
-await shot(sw, '05b-scripting-empty')
-await sw.click('.sw-objects >> text=Pattern')
-await sw.waitForTimeout(500)
-await shot(sw, '05c-scripting-edited')
+if (sel !== 'Fractal') throw new Error('selection did not sync')
+await shot(sw, '05b-scripting-edited')
 await sw.close()
 
 // Export (stub the save dialog in the main process)

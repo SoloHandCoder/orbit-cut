@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useStore } from '../store'
 import { evaluateObject } from '../core/evaluate'
+import { clonesUpTo } from '../core/sim'
 import { isShape, type SceneObject } from '../core/types'
 import { DOUBLE_SIDED, shapeGeometry, starfieldGeometry } from './shapes'
 import { applyToCamera, applyToMesh } from './applyTransform'
@@ -37,7 +38,9 @@ const noRaycast = (): void => {}
 /** Last color applied to each material, so it is only set when it changes. */
 const scriptColor = new WeakMap<THREE.Material, string>()
 
-function ObjectMesh({ obj }: { obj: SceneObject }): JSX.Element {
+/** `cloneId` draws a copy made by a script, posed from that copy's own script state. */
+function ObjectMesh({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): JSX.Element {
+  const id = cloneId ?? obj.id
   const ref = useRef<THREE.Mesh>(null)
   const matRef = useRef<THREE.MeshStandardMaterial | THREE.MeshBasicMaterial>(null)
   const image = useStore((s) => (obj.imageId ? s.project.images[obj.imageId] : undefined))
@@ -46,11 +49,11 @@ function ObjectMesh({ obj }: { obj: SceneObject }): JSX.Element {
   useEffect(() => {
     const mesh = ref.current
     if (!mesh) return
-    meshRefs.set(obj.id, mesh)
+    meshRefs.set(id, mesh)
     // React may have just reset the material's color from props; make the applier set it again.
     if (matRef.current) scriptColor.delete(matRef.current)
-    appliers.set(obj.id, (t) => {
-      const r = evaluateObject(obj, t)
+    appliers.set(id, (t) => {
+      const r = evaluateObject(obj, t, id)
       applyToMesh(mesh, r)
       const m = matRef.current
       if (m) {
@@ -65,12 +68,12 @@ function ObjectMesh({ obj }: { obj: SceneObject }): JSX.Element {
         }
       }
     })
-    appliers.get(obj.id)!(useStore.getState().time)
+    appliers.get(id)!(useStore.getState().time)
     return () => {
-      appliers.delete(obj.id)
-      meshRefs.delete(obj.id)
+      appliers.delete(id)
+      meshRefs.delete(id)
     }
-  }, [obj, image])
+  }, [obj, image, id])
 
   const onClick = (e: { stopPropagation: () => void; delta: number }): void => {
     e.stopPropagation()
@@ -118,7 +121,8 @@ function ObjectMesh({ obj }: { obj: SceneObject }): JSX.Element {
   )
 }
 
-function TextMesh({ obj }: { obj: SceneObject }): JSX.Element {
+function TextMesh({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): JSX.Element {
+  const id = cloneId ?? obj.id
   const group = useRef<THREE.Group>(null)
   const mesh = useRef<THREE.Mesh>(null)
   const mat = useRef<THREE.MeshBasicMaterial>(null)
@@ -126,15 +130,20 @@ function TextMesh({ obj }: { obj: SceneObject }): JSX.Element {
   const select = useStore((s) => s.set)
   const style = obj.text!
   const canvas = useMemo(() => document.createElement('canvas'), [])
-  const state = useRef<{ tex: THREE.CanvasTexture | null; layout: TextLayout | null; shown: number; family: string }>({ tex: null, layout: null, shown: -1, family: '' })
+  const state = useRef<{ tex: THREE.CanvasTexture | null; layout: TextLayout | null; shown: number; family: string; content: string }>({ tex: null, layout: null, shown: -1, family: '', content: '' })
 
   // (Re)layout when the style or fonts change. A new texture is made because its size may change.
-  const redraw = useCallback(() => {
+  // A script's Set text replaces the words; everything else about the style stays.
+  const redraw = useCallback((content?: string) => {
     const st = state.current
-    const family = fontFamily(style, fonts)
-    const layout = layoutText(canvas.getContext('2d')!, style, family)
-    const r = evaluateObject(obj, useStore.getState().time).reveal
-    drawText(canvas, style, family, r, layout)
+    const r0 = evaluateObject(obj, useStore.getState().time, id)
+    const words = content ?? r0.text ?? style.content
+    const shown = { ...style, content: words }
+    const family = fontFamily(shown, fonts)
+    const layout = layoutText(canvas.getContext('2d')!, shown, family)
+    const r = r0.reveal
+    drawText(canvas, shown, family, r, layout)
+    st.content = words
     st.tex?.dispose()
     const tex = new THREE.CanvasTexture(canvas)
     tex.colorSpace = THREE.SRGBColorSpace
@@ -142,14 +151,14 @@ function TextMesh({ obj }: { obj: SceneObject }): JSX.Element {
     st.tex = tex
     st.layout = layout
     st.family = family
-    st.shown = revealCount(style.content, r)
+    st.shown = revealCount(words, r)
     if (mat.current) {
       mat.current.map = tex
       mat.current.needsUpdate = true
     }
     const { w, h } = worldSize(layout)
     mesh.current?.scale.set(w, h, 1)
-  }, [canvas, fonts, obj, style])
+  }, [canvas, fonts, obj, style, id])
 
   useEffect(() => {
     redraw()
@@ -165,10 +174,10 @@ function TextMesh({ obj }: { obj: SceneObject }): JSX.Element {
   useEffect(() => {
     const g = group.current
     if (!g) return
-    meshRefs.set(obj.id, g)
+    meshRefs.set(id, g)
     if (mat.current) scriptColor.delete(mat.current)
-    appliers.set(obj.id, (t) => {
-      const r = evaluateObject(obj, t)
+    appliers.set(id, (t) => {
+      const r = evaluateObject(obj, t, id)
       applyToMesh(g, r)
       const m = mat.current
       if (m) {
@@ -181,19 +190,24 @@ function TextMesh({ obj }: { obj: SceneObject }): JSX.Element {
         }
       }
       const st = state.current
-      const n = revealCount(style.content, r.reveal)
+      const words = r.text ?? style.content
+      if (words !== st.content) {
+        redraw(words)
+        return
+      }
+      const n = revealCount(words, r.reveal)
       if (st.layout && n !== st.shown && st.tex) {
-        drawText(canvas, style, st.family, r.reveal, st.layout)
+        drawText(canvas, { ...style, content: words }, st.family, r.reveal, st.layout)
         st.tex.needsUpdate = true
         st.shown = n
       }
     })
-    appliers.get(obj.id)!(useStore.getState().time)
+    appliers.get(id)!(useStore.getState().time)
     return () => {
-      appliers.delete(obj.id)
-      meshRefs.delete(obj.id)
+      appliers.delete(id)
+      meshRefs.delete(id)
     }
-  }, [obj, style, canvas])
+  }, [obj, style, canvas, id, redraw])
 
   return (
     <group ref={group} onClick={(e) => { e.stopPropagation(); if (e.delta < 4) select({ selectedId: obj.id }) }}>
@@ -261,14 +275,35 @@ function CameraRig({ obj, showHelper }: { obj: SceneObject; showHelper: boolean 
   )
 }
 
+/**
+ * Copies made by Clone blocks. A mesh is kept ready for every copy the scripts make up to the end of
+ * the video (or the playhead, if later), so exporting never has to wait for new meshes; copies that
+ * don't exist yet, or were deleted, are hidden.
+ */
+function useClones(): { id: string; of: string }[] {
+  const project = useStore((s) => s.project)
+  const horizon = useStore((s) => Math.max(s.project.duration, Math.ceil(s.time)))
+  return useMemo(() => {
+    if (!(project.scripts ?? []).some((x) => !x.disabled && x.nodes.some((n) => n.type === 'clone'))) return []
+    return clonesUpTo(horizon).slice()
+  }, [project, horizon])
+}
+
 export function SceneObjects({ showHelpers }: { showHelpers: boolean }): JSX.Element {
   const objects = useStore((s) => s.project.objects)
   const cameraId = useStore((s) => s.project.cameraId)
+  const clones = useClones()
+  const byId = new Map(objects.map((o) => [o.id, o]))
   return (
     <>
       {objects.map((o) =>
         o.id === cameraId ? <CameraRig key={o.id} obj={o} showHelper={showHelpers} /> : o.kind === 'text' ? <TextMesh key={o.id} obj={o} /> : <ObjectMesh key={o.id} obj={o} />
       )}
+      {clones.map((c) => {
+        const o = byId.get(c.of)
+        if (!o || o.id === cameraId) return null
+        return o.kind === 'text' ? <TextMesh key={c.id} obj={o} cloneId={c.id} /> : <ObjectMesh key={c.id} obj={o} cloneId={c.id} />
+      })}
     </>
   )
 }

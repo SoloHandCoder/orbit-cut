@@ -1,3 +1,5 @@
+import { setSimInput } from '../sim'
+import { simInputOf } from '../evaluate'
 import { describe, expect, it } from 'vitest'
 import { fromTemplate, TEMPLATES } from '../templates'
 import { parseProject } from '../factory'
@@ -22,7 +24,9 @@ describe('templates', () => {
     expect(evaluateObject(title, 2).reveal).toBeCloseTo(1)
   })
   it('product spin keeps spinning after the intro', () => {
-    const box = fromTemplate('spin').objects.find((o) => o.kind === 'box')!
+    const p = fromTemplate('spin')
+    setSimInput(simInputOf(p))
+    const box = p.objects.find((o) => o.kind === 'box')!
     expect(evaluateObject(box, 3).ry).not.toBeCloseTo(evaluateObject(box, 4).ry)
   })
 })

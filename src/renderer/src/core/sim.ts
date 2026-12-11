@@ -1,151 +1,416 @@
 import { shiftColor } from './color'
-import { makeEvaluator, NODE_SPECS, toColor, toNum, truthy, type SimState, type Val } from './graph'
-import type { GNode, GNodeType, NodeGraph, Variable } from './types'
+import {
+  coerce, makeEvaluator, MOTION_TARGETS, NODE_SPECS, objVal, toColor, toNum, toObj, toText, toVec, truthy, waveValue,
+  type MotionKind, type Val, type World
+} from './graph'
+import { sampleTrack } from './tracks'
+import { ANIM_PROPS, type AnimProp, type GNode, type GNodeType, type Resolved, type Script, type Tracks, type Variable, type VarType } from './types'
 
 /**
- * Runs event scripts. Events and variables have memory, so the state at time t is found by running
+ * Runs scripts. Events, waits and variables have memory, so the state at time t is found by running
  * every frame from 0s up to t, at the project's frame rate. That keeps scrubbing, playback and export
  * frame-for-frame identical. Snapshots along the way make jumping backwards cheap.
  */
 
+/** What the runtime needs to know about each object. */
+export interface SimObject {
+  id: string
+  name: string
+  visible: boolean
+  color: string
+  text?: string
+  base: Record<AnimProp, number>
+  tracks: Tracks
+}
+
 export interface SimInput {
-  objects: { id: string; visible: boolean; graph: NodeGraph }[]
+  objects: SimObject[]
+  scripts: Script[]
   variables?: Variable[]
   fps: number
 }
 
-const EVENT_ORDER: Partial<Record<GNodeType, number>> = { onStart: 0, atTime: 1, everySeconds: 2, whenTrue: 3, everyFrame: 4 }
-/** Most actions one frame may run, so a runaway Repeat can't freeze the app. */
-const STEP_BUDGET = 5000
-const SNAPSHOT_EVERY = 240
+export interface Motion { kind: MotionKind; amount: number; speed: number; start: number }
 
-export const hasEvents = (input: SimInput): boolean =>
-  input.objects.some((o) => !o.graph.disabled && o.graph.nodes.some((n) => n.type in EVENT_ORDER))
-
-export function initialState(input: SimInput): SimState {
-  const vars: Record<string, Val> = {}
-  for (const v of input.variables ?? []) vars[v.id] = v.type === 'color' ? toColor(v.initial, '#ffffff') : toNum(v.initial)
-  return { vars, visible: {}, cond: {} }
+/** What scripts have done to one object (or clone). */
+export interface ObjState {
+  /** Values set outright; keyframes are ignored for these. */
+  set: Partial<Record<AnimProp, number>>
+  /** Added up by Move by, Turn by, Change size by… */
+  add: Partial<Record<AnimProp, number>>
+  /** Replaced each time by Offset property. */
+  off: Partial<Record<AnimProp, number>>
+  motions: Motion[]
+  visible?: boolean
+  color?: string
+  text?: string
 }
 
-const clone = (s: SimState): SimState => ({ vars: { ...s.vars }, visible: { ...s.visible }, cond: { ...s.cond } })
+export interface SimState {
+  vars: Record<string, Val>
+  obj: Record<string, ObjState>
+  /** Last result of each "When it becomes true" check. */
+  cond: Record<string, boolean>
+  /** Clones alive right now: clone id → original's id. */
+  clones: Record<string, string>
+  /** Every clone made so far, in order, so the scene can keep a mesh ready for each. */
+  ever: { id: string; of: string }[]
+  /** The clone each Clone block made most recently. */
+  made: Record<string, string>
+  /** The newest clone. */
+  last: string
+  /** Chains paused by Wait: carry on from block `n` of script `s` at frame `tick`. */
+  pending: { s: string; n: string; tick: number }[]
+}
+
+const EVENT_ORDER: Partial<Record<GNodeType, number>> = { onStart: 0, atTime: 1, everySeconds: 2, whenTrue: 3, everyFrame: 4 }
+/** Most blocks one frame may run, so a runaway Repeat can't freeze the app. */
+const STEP_BUDGET = 5000
+/** How deep one chain may go within a frame (each block run inside the one before it). */
+const MAX_DEPTH = 600
+const SNAPSHOT_EVERY = 240
+export const MAX_CLONES = 200
+const SCALE: AnimProp[] = ['sx', 'sy', 'sz']
+const POS: AnimProp[] = ['px', 'py', 'pz']
+const ROT: AnimProp[] = ['rx', 'ry', 'rz']
+
+/** A clone's id is its original's id, a tilde and a number. */
+export const cloneOf = (id: string): string => id.split('~')[0]
+export const isCloneId = (id: string): boolean => id.includes('~')
+
+export const scriptHasEvents = (s: Script): boolean => !s.disabled && s.nodes.some((n) => n.type in EVENT_ORDER || n.type === 'onMessage')
+export const hasEvents = (input: SimInput): boolean => input.scripts.some(scriptHasEvents)
+
+export function initialVar(v: Variable): Val {
+  if (v.type === 'object') return objVal(String(v.initial ?? ''))
+  if (v.type === 'vector') return toVec(v.initial as Val)
+  return coerce(v.initial as Val, v.type)
+}
+
+export function initialState(input: Pick<SimInput, 'variables'>): SimState {
+  const vars: Record<string, Val> = {}
+  for (const v of input.variables ?? []) vars[v.id] = initialVar(v)
+  return { vars, obj: {}, cond: {}, clones: {}, ever: [], made: {}, last: '', pending: [] }
+}
+
+const cloneState = (s: SimState): SimState => structuredClone(s)
+
+/** Offsets that an object's running motions add at time t. */
+function motionOffsets(motions: Motion[], t: number): Partial<Record<AnimProp, number>> {
+  const out: Partial<Record<AnimProp, number>> = {}
+  const AMP = new Set(['amp', 'amount', 'radius', 'height'])
+  for (const m of motions) {
+    const p = (k: string, d: number): number => d * (AMP.has(k) ? m.amount : m.speed)
+    for (const [handle, prop] of MOTION_TARGETS[m.kind]) {
+      const v = waveValue(m.kind, p, t - m.start, handle)
+      for (const q of prop === 'scale' ? SCALE : [prop]) out[q] = (out[q] ?? 0) + v
+    }
+  }
+  return out
+}
+
+/**
+ * An object (or clone) at time t: its keyframes, then what scripts did to it.
+ * `obj` is the original for a clone; `id` says which one to read script changes for.
+ */
+export function resolveObject(obj: Pick<SimObject, 'visible' | 'base' | 'tracks'>, id: string, state: SimState, t: number, withMotions = true): Resolved {
+  const r = { visible: obj.visible } as Resolved
+  for (const p of ANIM_PROPS) r[p] = sampleTrack(obj.tracks[p], t, obj.base[p])
+  const st = state.obj[id]
+  if (st) {
+    const mo = withMotions && st.motions.length ? motionOffsets(st.motions, t) : null
+    for (const p of ANIM_PROPS) {
+      const set = st.set[p]
+      if (set !== undefined) r[p] = set
+      r[p] += (st.add[p] ?? 0) + (st.off[p] ?? 0) + (mo?.[p] ?? 0)
+    }
+    if (st.visible !== undefined) r.visible = st.visible
+    if (st.color) r.color = st.color
+    if (st.text !== undefined) r.text = st.text
+  }
+  if (isCloneId(id) && !(id in state.clones)) r.visible = false
+  return r
+}
 
 interface Prepared {
   input: SimInput
-  varType: Map<string, Variable['type']>
-  baseVisible: Map<string, boolean>
-  /** Per object: its event blocks in firing order, and its outgoing do-next wires. */
-  scripts: { id: string; graph: NodeGraph; events: GNode[]; next: Map<string, string[]>; byId: Map<string, GNode> }[]
+  objects: Map<string, SimObject>
+  varType: Map<string, VarType>
+  /** Per script: its event blocks in firing order, and where each arrow leads. */
+  scripts: Map<string, { script: Script; events: GNode[]; next: Map<string, string[]>; byId: Map<string, GNode> }>
+  /** "When I get a message" blocks by message, lower case. */
+  listeners: Map<string, { s: string; n: string }[]>
 }
 
 function prepare(input: SimInput): Prepared {
-  const scripts = input.objects
-    .filter((o) => !o.graph.disabled)
-    .map((o) => {
-      const byId = new Map(o.graph.nodes.map((n) => [n.id, n]))
-      const next = new Map<string, string[]>()
-      for (const e of o.graph.edges) {
-        const src = byId.get(e.source)
-        if (!src || !NODE_SPECS[src.type]?.flowOuts?.includes(String(e.sourceHandle))) continue
-        const key = `${e.source}:${e.sourceHandle}`
-        next.set(key, [...(next.get(key) ?? []), e.target])
-      }
-      const events = o.graph.nodes
-        .filter((n) => n.type in EVENT_ORDER)
-        .sort((a, b) => EVENT_ORDER[a.type]! - EVENT_ORDER[b.type]!)
-      return { id: o.id, graph: o.graph, events, next, byId }
-    })
-    .filter((s) => s.events.length > 0)
+  const scripts: Prepared['scripts'] = new Map()
+  const listeners: Prepared['listeners'] = new Map()
+  for (const script of input.scripts) {
+    if (script.disabled) continue
+    const byId = new Map(script.nodes.map((n) => [n.id, n]))
+    const next = new Map<string, string[]>()
+    for (const e of script.edges) {
+      const src = byId.get(e.source)
+      if (!src || !NODE_SPECS[src.type]?.flowOuts?.some((f) => f.id === e.sourceHandle) || e.targetHandle !== 'run') continue
+      const key = `${e.source}:${e.sourceHandle}`
+      next.set(key, [...(next.get(key) ?? []), e.target])
+    }
+    const events = script.nodes
+      .filter((n) => n.type in EVENT_ORDER)
+      .sort((a, b) => EVENT_ORDER[a.type]! - EVENT_ORDER[b.type]!)
+    for (const n of script.nodes) {
+      if (n.type !== 'onMessage') continue
+      const key = String(n.data.message ?? '').trim().toLowerCase()
+      listeners.set(key, [...(listeners.get(key) ?? []), { s: script.id, n: n.id }])
+    }
+    scripts.set(script.id, { script, events, next, byId })
+  }
   return {
     input,
+    objects: new Map(input.objects.map((o) => [o.id, o])),
     varType: new Map((input.variables ?? []).map((v) => [v.id, v.type])),
-    baseVisible: new Map(input.objects.map((o) => [o.id, o.visible])),
-    scripts
+    scripts,
+    listeners
   }
 }
 
-/** Advances `state` (in place) by running everything that fires on frame `tick`. */
+/** The object behind an id: the object itself, or a clone's original. */
+const baseOf = (p: Prepared, id: string): SimObject | undefined => p.objects.get(id) ?? (isCloneId(id) ? p.objects.get(cloneOf(id)) : undefined)
+
+function makeWorld(p: Prepared, state: SimState, time: number): World {
+  return {
+    vars: state.vars,
+    resolve: (id) => {
+      const o = baseOf(p, id)
+      if (!o) return null
+      const r = resolveObject(o, id, state, time)
+      r.color ??= o.color
+      r.text ??= o.text
+      return r
+    },
+    name: (id) => {
+      const o = baseOf(p, id)
+      return !o ? '' : isCloneId(id) ? `${o.name} copy ${id.split('~')[1]}` : o.name
+    },
+    lastClone: state.last,
+    made: state.made
+  }
+}
+
+const freshObj = (): ObjState => ({ set: {}, add: {}, off: {}, motions: [] })
+
+/** Advances `state` (in place) by running everything that happens on frame `tick`. */
 function step(p: Prepared, state: SimState, tick: number): void {
   const fps = p.input.fps
   const time = tick / fps
   const prev = (tick - 1) / fps
   const eps = 1e-6
-  for (const sc of p.scripts) {
-    let budget = STEP_BUDGET
-    const read = (node: GNode, h: string): Val | undefined => makeEvaluator(sc.graph, time, { state, fps }).input(node, h)
-    const arg = (node: GNode, h: string, d: number): number => {
-      const v = read(node, h)
-      return v !== undefined ? toNum(v, d) : toNum(node.data[h] as Val, d)
-    }
-    const follow = (id: string, handle: string): void => {
-      for (const t of sc.next.get(`${id}:${handle}`) ?? []) run(t)
-    }
-    const run = (id: string): void => {
-      if (--budget < 0) return
-      const n = sc.byId.get(id)
-      if (!n || !NODE_SPECS[n.type]?.flowIn) return
-      const d = n.data
-      const v = String(d.var ?? '')
-      const type = p.varType.get(v)
-      switch (n.type) {
-        case 'setVar':
-          if (type === 'bool') state.vars[v] = truthy(read(n, 'value') ?? (d.value as Val)) ? 1 : 0
-          else if (type === 'number') state.vars[v] = arg(n, 'value', 0)
-          break
-        case 'changeVar':
-          if (type === 'number') state.vars[v] = toNum(state.vars[v]) + arg(n, 'by', 1)
-          break
-        case 'toggleVar':
-          if (type === 'bool') state.vars[v] = truthy(state.vars[v]) ? 0 : 1
-          break
-        case 'setColorVar':
-          if (type === 'color') state.vars[v] = toColor(read(n, 'color') ?? d.color, '#ffffff')
-          break
-        case 'shiftColor':
-          if (type === 'color') state.vars[v] = shiftColor(toColor(state.vars[v]), toNum(d.hue as Val, 30), toNum(d.light as Val, 0) / 100)
-          break
-        case 'setVisible': {
-          const target = !d.obj || d.obj === 'self' ? sc.id : String(d.obj)
-          if (!p.baseVisible.has(target)) break
-          const cur = state.visible[target] ?? p.baseVisible.get(target)!
-          state.visible[target] = d.mode === 'show' ? true : d.mode === 'toggle' ? !cur : false
-          break
-        }
-        case 'ifGate':
-          follow(id, truthy(read(n, 'cond')) ? 'true' : 'false')
-          return
-        case 'repeat': {
-          const times = Math.min(1000, Math.max(0, Math.floor(toNum(d.times as Val, 3))))
-          for (let i = 0; i < times && budget > 0; i++) follow(id, 'loop')
-          break
-        }
-      }
-      follow(id, 'then')
-    }
+  const world = makeWorld(p, state, time)
+  let budget = STEP_BUDGET
 
+  const objState = (id: string): ObjState => (state.obj[id] ??= freshObj())
+  const exists = (id: string): boolean => !!id && (p.objects.has(id) || id in state.clones)
+
+  const follow = (sid: string, id: string, handle: string): void => {
+    const sc = p.scripts.get(sid)
+    for (const t of sc?.next.get(`${id}:${handle}`) ?? []) run(sid, t)
+  }
+
+  let depth = 0
+  const run = (sid: string, id: string): void => {
+    // Chains that loop back on themselves within one frame stop here instead of running forever.
+    if (--budget < 0 || depth > MAX_DEPTH) return
+    depth++
+    try {
+      runBlock(sid, id)
+    } finally {
+      depth--
+    }
+  }
+  const runBlock = (sid: string, id: string): void => {
+    const sc = p.scripts.get(sid)
+    const node = sc?.byId.get(id)
+    if (!sc || !node || !NODE_SPECS[node.type]?.flowIn) return
+    const E = makeEvaluator(sc.script, time, world, fps)
+    const arg = (k: string): Val => E.arg(node, k)
+    const num = (k: string): number => toNum(arg(k))
+    const d = node.data
+    const target = toObj(arg('obj'))
+    const per = d.per === 'second' ? 1 / fps : 1
+    const addTo = (props: AnimProp[], v: number[]): void => {
+      if (!exists(target)) return
+      const st = objState(target)
+      props.forEach((q, i) => (st.add[q] = (st.add[q] ?? 0) + v[i] * per))
+    }
+    const setTo = (props: AnimProp[], v: number[]): void => {
+      if (!exists(target)) return
+      const st = objState(target)
+      props.forEach((q, i) => {
+        st.set[q] = v[i]
+        st.add[q] = 0
+      })
+    }
+    const propList = (prop: string): AnimProp[] => (prop === 'scale' ? SCALE : (ANIM_PROPS as readonly string[]).includes(prop) ? [prop as AnimProp] : [])
+    const v = String(d.var ?? '')
+    const type = p.varType.get(v)
+
+    switch (node.type) {
+      // variables
+      case 'setVar':
+        if (type) state.vars[v] = coerce(arg('value'), type)
+        break
+      case 'changeVar': {
+        if (!type) break
+        const by = arg('by')
+        if (type === 'number') state.vars[v] = toNum(state.vars[v]) + toNum(by)
+        else if (type === 'vector') {
+          const a = toVec(state.vars[v]), b = toVec(by)
+          state.vars[v] = [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+        } else if (type === 'text') state.vars[v] = toText(state.vars[v]) + toText(by, world.name)
+        break
+      }
+      case 'toggleVar':
+        if (type === 'bool') state.vars[v] = truthy(state.vars[v]) ? 0 : 1
+        break
+      case 'shiftColor':
+        if (type === 'color') state.vars[v] = shiftColor(toColor(state.vars[v]), num('hue'), num('light') / 100)
+        break
+
+      // objects
+      case 'setVisible': {
+        if (!exists(target)) break
+        const st = objState(target)
+        const cur = st.visible ?? baseOf(p, target)!.visible
+        st.visible = d.mode === 'show' ? true : d.mode === 'toggle' ? !cur : false
+        break
+      }
+      case 'showIf':
+        if (exists(target)) objState(target).visible = truthy(arg('show'))
+        break
+      case 'setColor':
+        if (exists(target)) objState(target).color = toColor(arg('color'), '#ffffff')
+        break
+      case 'setText':
+        if (exists(target)) objState(target).text = toText(arg('text'), world.name)
+        break
+      case 'moveTo': setTo(POS, toVec(arg('to'))); break
+      case 'moveBy': addTo(POS, toVec(arg('by'))); break
+      case 'turnTo': setTo(ROT, toVec(arg('to'))); break
+      case 'turnBy': addTo(ROT, toVec(arg('by'))); break
+      case 'setSize': { const s = num('size'); setTo(SCALE, [s, s, s]); break }
+      case 'changeSize': { const s = num('by'); addTo(SCALE, [s, s, s]); break }
+      case 'setProp': { const ps = propList(String(d.prop)); setTo(ps, ps.map(() => num('value'))); break }
+      case 'changeProp': { const ps = propList(String(d.prop)); addTo(ps, ps.map(() => num('by'))); break }
+      case 'offsetProp':
+        if (exists(target)) for (const q of propList(String(d.prop))) objState(target).off[q] = num('value')
+        break
+      case 'startMotion': {
+        if (!exists(target)) break
+        const kind = String(d.motion ?? 'spin') as MotionKind
+        if (!MOTION_TARGETS[kind]) break
+        const st = objState(target)
+        st.motions = [...st.motions.filter((m) => m.kind !== kind), { kind, amount: num('amount'), speed: num('speed'), start: time }]
+        break
+      }
+      case 'stopMotion': {
+        if (!exists(target)) break
+        // Keep the object where the motions left it.
+        const st = objState(target)
+        const mo = motionOffsets(st.motions, time)
+        for (const [q, x] of Object.entries(mo) as [AnimProp, number][]) st.add[q] = (st.add[q] ?? 0) + x
+        st.motions = []
+        break
+      }
+      case 'clone': {
+        const src = target
+        const base = src ? baseOf(p, src) : undefined
+        if (!base || !exists(src) || state.ever.length >= MAX_CLONES) break
+        const root = cloneOf(src)
+        const id = `${root}~${state.ever.length + 1}`
+        // The copy starts exactly where the original is now, and stays there unless moved.
+        const now = resolveObject(base, src, state, time, false)
+        const from = state.obj[src]
+        const st: ObjState = { set: {}, add: {}, off: {}, motions: from ? structuredClone(from.motions) : [] }
+        for (const q of ANIM_PROPS) st.set[q] = now[q]
+        st.visible = now.visible
+        if (from?.color) st.color = from.color
+        if (from?.text !== undefined) st.text = from.text
+        state.obj[id] = st
+        state.clones[id] = root
+        state.ever.push({ id, of: root })
+        state.made[node.id] = id
+        state.last = id
+        world.lastClone = id
+        break
+      }
+      case 'deleteClone':
+        if (target in state.clones) delete state.clones[target]
+        break
+      case 'resetObject':
+        if (!exists(target)) break
+        if (isCloneId(target)) state.obj[target] = { set: state.obj[target]?.set ?? {}, add: {}, off: {}, motions: [] }
+        else delete state.obj[target]
+        break
+
+      // flow
+      case 'ifGate':
+        follow(sid, id, truthy(arg('cond')) ? 'true' : 'false')
+        return
+      case 'repeat': {
+        const times = Math.min(1000, Math.max(0, Math.floor(num('times'))))
+        for (let i = 0; i < times && budget > 0; i++) follow(sid, id, 'loop')
+        break
+      }
+      case 'wait': {
+        const frames = Math.round(num('seconds') * fps)
+        if (frames <= 0) break
+        state.pending.push({ s: sid, n: id, tick: tick + frames })
+        return
+      }
+      case 'broadcast': {
+        const key = String(d.message ?? '').trim().toLowerCase()
+        for (const l of p.listeners.get(key) ?? []) follow(l.s, l.n, 'then')
+        break
+      }
+    }
+    follow(sid, id, 'then')
+  }
+
+  // Chains that were waiting carry on first, in the order they paused.
+  if (state.pending.length) {
+    const due = state.pending.filter((x) => x.tick <= tick)
+    if (due.length) {
+      state.pending = state.pending.filter((x) => x.tick > tick)
+      for (const x of due) follow(x.s, x.n, 'then')
+    }
+  }
+
+  for (const [sid, sc] of p.scripts) {
     for (const ev of sc.events) {
       let fire = false
       switch (ev.type) {
         case 'onStart': fire = tick === 0; break
         case 'everyFrame': fire = true; break
         case 'everySeconds': {
-          const s = Math.max(1 / fps, toNum(ev.data.seconds as Val, 1))
+          const E = makeEvaluator(sc.script, time, world, fps)
+          const s = Math.max(1 / fps, toNum(E.arg(ev, 'seconds'), 1))
           fire = tick > 0 && Math.floor(time / s + eps) > Math.floor(prev / s + eps)
           break
         }
         case 'atTime': {
-          const at = Math.max(0, toNum(ev.data.time as Val, 2))
+          const E = makeEvaluator(sc.script, time, world, fps)
+          const at = Math.max(0, toNum(E.arg(ev, 'time'), 2))
           fire = tick === 0 ? at <= eps : prev < at - eps && at <= time + eps
           break
         }
         case 'whenTrue': {
-          const now = truthy(read(ev, 'cond'))
+          const now = truthy(makeEvaluator(sc.script, time, world, fps).arg(ev, 'cond'))
           fire = now && !state.cond[ev.id]
           state.cond[ev.id] = now
           break
         }
       }
-      if (fire) follow(ev.id, 'then')
+      if (fire) follow(sid, ev.id, 'then')
     }
   }
 }
@@ -162,9 +427,14 @@ export function simulate(input: SimInput, t: number): SimState {
   return s
 }
 
+/** A World for reading values outside the runtime (live values in the scripting window). */
+export function worldAt(input: SimInput, state: SimState, t: number): World {
+  return makeWorld(prepare(input), state, t)
+}
+
 // ---- Cached runtime for the app: one current scene at a time.
 
-let current: SimInput = { objects: [], fps: 30 }
+let current: SimInput = { objects: [], scripts: [], fps: 30 }
 let signature = ''
 let prepared: Prepared | null = null
 let base: SimState = initialState(current)
@@ -174,19 +444,24 @@ let lastAsked: { t: number; state: SimState } | null = null
 
 /** What makes two inputs behave the same (block positions don't matter). */
 function sign(input: SimInput): string {
+  if (!hasEvents(input)) return JSON.stringify(['none', input.variables ?? []])
   return JSON.stringify([
     input.fps,
     input.variables ?? [],
-    input.objects.map((o) => [o.id, o.visible, o.graph.disabled ?? false, o.graph.nodes.map((n) => [n.id, n.type, n.data]), o.graph.edges])
+    input.objects.map((o) => [o.id, o.name, o.visible, o.color, o.text, o.base, o.tracks]),
+    input.scripts.map((s) => [s.id, s.disabled ?? false, s.nodes.map((n) => [n.id, n.type, n.data]), s.edges.map((e) => [e.source, e.sourceHandle, e.target, e.targetHandle])])
   ])
 }
 
-/** Tells the runtime about the scene. Cheap to call often: nothing resets unless the scripts changed. */
+/** Tells the runtime about the scene. Cheap to call often: nothing resets unless something that matters changed. */
 export function setSimInput(input: SimInput): void {
   if (input === current) return
   const sig = sign(input)
   current = input
-  if (sig === signature) return
+  if (sig === signature) {
+    if (prepared) prepared = { ...prepared, input, objects: new Map(input.objects.map((o) => [o.id, o])) }
+    return
+  }
   signature = sig
   base = initialState(input)
   prepared = hasEvents(input) ? prepare(input) : null
@@ -196,6 +471,7 @@ export function setSimInput(input: SimInput): void {
 }
 
 export const simFps = (): number => current.fps
+export const simInput = (): SimInput => current
 
 /** Script state at time t for the current scene. */
 export function simAt(t: number): SimState {
@@ -218,12 +494,19 @@ export function simAt(t: number): SimState {
       break
     }
   }
-  const work = clone(state)
+  if (from === target) {
+    lastAsked = { t, state }
+    return state
+  }
+  const work = cloneState(state)
   for (let k = from + 1; k <= target; k++) {
     step(prepared, work, k)
-    if (k % SNAPSHOT_EVERY === 0 && !snapshots.has(k)) snapshots.set(k, clone(work))
+    if (k % SNAPSHOT_EVERY === 0 && !snapshots.has(k)) snapshots.set(k, cloneState(work))
   }
   last = { tick: target, state: work }
   lastAsked = { t, state: work }
   return work
 }
+
+/** Every clone the scripts make up to time t (alive or not), so the scene can keep a mesh ready for each. */
+export const clonesUpTo = (t: number): { id: string; of: string }[] => simAt(t).ever

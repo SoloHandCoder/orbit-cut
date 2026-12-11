@@ -6,9 +6,11 @@ import { removeKeyAt, sampleTrack, setKey, moveKey as moveK, TIME_EPS } from './
 import { uid } from './core/ids'
 import { evaluateObject } from './core/evaluate'
 import { setSimInput } from './core/sim'
+import { simInputOf } from './core/evaluate'
+import { freeScriptName, newScript, retargetScripts, scriptsOnlyFor } from './core/scripts'
 import { fromTemplate, type TemplateId } from './core/templates'
 import { contentEnd, growDuration, MAX_DURATION } from './core/timeline'
-import type { AnimProp, AudioClip, Ease, Finish, FontAsset, ImageAsset, NodeGraph, ObjectKind, Project, SceneObject, SoundAsset, TextStyle, Variable } from './core/types'
+import type { AnimProp, AudioClip, Ease, Finish, FontAsset, ImageAsset, ObjectKind, Project, Script, SceneObject, SoundAsset, TextStyle, Variable } from './core/types'
 
 export type SettingsSection = 'updates' | 'general' | 'editor' | 'export' | 'performance' | 'shortcuts' | 'about'
 export type GizmoMode = 'translate' | 'rotate' | 'scale'
@@ -79,10 +81,13 @@ interface State {
   setAllEases: (objId: string, ease: Ease) => void
   moveKey: (sel: KeySel, t: number) => void
   deleteKey: (sel: KeySel) => void
-  setGraph: (id: string, g: NodeGraph, history?: boolean) => void
+  /** The script shown in the scripting window. */
+  selectedScriptId: string | null
   setVariables: (vars: Variable[], history?: boolean) => void
-  /** Graph and new variables in one undo step (used by recipes). */
-  setScript: (id: string, g: NodeGraph, addVars: Variable[]) => void
+  /** Adds a script (and its variables, in one undo step) and opens it. Returns its id. */
+  addScript: (script?: Partial<Script>, addVars?: Variable[]) => string
+  updateScript: (id: string, fn: (s: Script) => Script, history?: boolean) => void
+  deleteScript: (id: string) => void
   setTime: (t: number) => void
   setDuration: (d: number, history?: boolean) => void
   /** Set the video length to end right where the last keyframe or clip ends. */
@@ -101,9 +106,16 @@ interface State {
 
 const MAX_HISTORY = 120
 /** Copied object, with the image or font it needs so it can be pasted into another project. */
-let clipboard: { obj: SceneObject; image?: ImageAsset; font?: FontAsset } | null = null
+let clipboard: { obj: SceneObject; image?: ImageAsset; font?: FontAsset; scripts: Script[]; variables: Variable[] } | null = null
+
+/** Variables a set of scripts reads or changes. */
+function variablesUsed(scripts: Script[], all: Variable[]): Variable[] {
+  const ids = new Set<string>()
+  for (const sc of scripts) for (const n of sc.nodes) for (const [k, v] of Object.entries(n.data)) if ((k === 'var' || k.startsWith('$')) && typeof v === 'string') ids.add(v)
+  return all.filter((v) => ids.has(v.id))
+}
 /** Editor state reset whenever a different project is loaded. */
-const FRESH = { selectedId: null, selectedKey: null, selectedClipId: null, time: 0, playing: false, past: [], future: [] }
+const FRESH = { selectedId: null, selectedScriptId: null, selectedKey: null, selectedClipId: null, time: 0, playing: false, past: [], future: [] }
 const keyTime = (t: number): number => Math.round(t * 1000) / 1000
 
 function loadImageSize(dataUrl: string): Promise<{ width: number; height: number }> {
@@ -214,17 +226,20 @@ export const useStore = create<State>()((set, get) => ({
     const o = project.objects.find((x) => x.id === selectedId)
     if (!o || o.kind === 'camera') return
     const font = o.text && project.fonts[o.text.font]
+    const scripts: Script[] = JSON.parse(JSON.stringify(scriptsOnlyFor(project.scripts ?? [], o.id)))
     clipboard = {
       obj: JSON.parse(JSON.stringify(o)),
       image: o.imageId ? project.images[o.imageId] : undefined,
-      font: font || undefined
+      font: font || undefined,
+      scripts,
+      variables: variablesUsed(scripts, project.variables ?? [])
     }
     get().flash(`Copied ${o.name}`)
   },
   canPaste: () => clipboard !== null,
   paste: () => {
     if (!clipboard) return
-    const { obj, image, font } = clipboard
+    const { obj, image, font, scripts, variables } = clipboard
     const copy: SceneObject = JSON.parse(JSON.stringify(obj))
     copy.id = uid('o')
     const shift = 0.4
@@ -237,7 +252,10 @@ export const useStore = create<State>()((set, get) => ({
       // Bring the image or font along when pasting into a different project.
       images: image && !p.images[image.id] ? { ...p.images, [image.id]: image } : p.images,
       fonts: font && !p.fonts[font.id] ? { ...p.fonts, [font.id]: font } : p.fonts,
-      objects: [...p.objects, copy]
+      objects: [...p.objects, copy],
+      // Scripts that only worked on the copied object come along, working on the copy.
+      scripts: [...(p.scripts ?? []), ...retargetScripts(scripts, obj, copy, uid)],
+      variables: [...(p.variables ?? []), ...variables.filter((v) => !(p.variables ?? []).some((x) => x.id === v.id))]
     }))
     set({ selectedId: copy.id })
   },
@@ -387,7 +405,11 @@ export const useStore = create<State>()((set, get) => ({
     for (const p of Object.keys(copy.tracks) as AnimProp[]) {
       copy.tracks[p] = copy.tracks[p]!.map((k) => ({ ...k, id: uid('k'), v: p === 'px' ? k.v + 0.5 : k.v }))
     }
-    get().edit((p) => ({ ...p, objects: [...p.objects, copy] }))
+    get().edit((p) => ({
+      ...p,
+      objects: [...p.objects, copy],
+      scripts: [...(p.scripts ?? []), ...retargetScripts(scriptsOnlyFor(p.scripts ?? [], src.id), src, copy, uid)]
+    }))
     set({ selectedId: copy.id })
   },
 
@@ -448,14 +470,22 @@ export const useStore = create<State>()((set, get) => ({
     if (t !== undefined) set({ time: t, playing: false })
   },
 
-  setGraph: (id, g, history = true) => get().updateObject(id, (o) => ({ ...o, graph: g }), history),
+  selectedScriptId: null,
   setVariables: (vars, history = true) => get().edit((p) => ({ ...p, variables: vars }), history),
-  setScript: (id, g, addVars) =>
-    get().edit((p) => ({
-      ...p,
-      variables: [...(p.variables ?? []), ...addVars],
-      objects: p.objects.map((o) => (o.id === id ? { ...o, graph: g } : o))
-    })),
+  addScript: (script = {}, addVars = []) => {
+    const scripts = get().project.scripts ?? []
+    const s = { ...newScript(freeScriptName(scripts), uid), ...script }
+    if (scripts.some((x) => x.name === s.name)) s.name = freeScriptName(scripts, s.name)
+    get().edit((p) => ({ ...p, scripts: [...(p.scripts ?? []), s], variables: [...(p.variables ?? []), ...addVars] }))
+    set({ selectedScriptId: s.id })
+    return s.id
+  },
+  updateScript: (id, fn, history = true) =>
+    get().edit((p) => ({ ...p, scripts: (p.scripts ?? []).map((s) => (s.id === id ? fn(s) : s)) }), history),
+  deleteScript: (id) => {
+    get().edit((p) => ({ ...p, scripts: (p.scripts ?? []).filter((s) => s.id !== id) }))
+    if (get().selectedScriptId === id) set({ selectedScriptId: get().project.scripts?.[0]?.id ?? null })
+  },
 
   // The playhead can go past the end of the video: the timeline is open-ended.
   setTime: (t) => set({ time: Math.min(Math.max(0, t), MAX_DURATION) }),
@@ -521,9 +551,9 @@ export const useStore = create<State>()((set, get) => ({
 }))
 
 // Keep the script runtime pointed at the open project, before anything renders it.
-setSimInput(useStore.getState().project)
+setSimInput(simInputOf(useStore.getState().project))
 useStore.subscribe((s, prev) => {
-  if (s.project !== prev.project) setSimInput(s.project)
+  if (s.project !== prev.project) setSimInput(simInputOf(s.project))
 })
 
 /** Current resolved value of a property, including behaviors. */

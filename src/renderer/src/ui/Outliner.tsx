@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { objectsUsed } from '../core/graph'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { Icon, KIND_ICON } from './icons'
 import { Menu, type MenuItem } from './Menu'
@@ -31,6 +32,8 @@ function RenameField({ name, onDone }: { name: string; onDone: (v: string | null
 
 export function Outliner(): JSX.Element {
   const objects = useStore((s) => s.project.objects)
+  const scripts = useStore((s) => s.project.scripts)
+  const scriptedIds = useMemo(() => new Set((scripts ?? []).filter((x) => !x.disabled).flatMap((x) => [...objectsUsed(x)])), [scripts])
   const images = useStore((s) => s.project.images)
   const selectedId = useStore((s) => s.selectedId)
   const renamingId = useStore((s) => s.renamingId)
@@ -62,7 +65,7 @@ export function Outliner(): JSX.Element {
       <ul onDragLeave={(e) => e.currentTarget === e.target && setDropAt(null)}>
         {objects.map((o) => {
           const animated = Object.keys(o.tracks).length > 0
-          const scripted = o.graph.nodes.length > 0
+          const scripted = scriptedIds.has(o.id)
           const cls = [o.id === selectedId && 'sel', !o.visible && 'hidden', dropAt?.id === o.id && (dropAt.after ? 'drop-after' : 'drop-before')].filter(Boolean).join(' ')
           return (
             <li

@@ -153,6 +153,44 @@ const P: Record<string, string> = {
   sliders: 'M2.5 4.5h11M2.5 11.5h11M5.5 3v3M10.5 10v3'
 }
 
+// New blocks: a few drawn here, the rest reuse a close match.
+const EXTRA: Record<string, string> = {
+  wait: 'M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM6 5.5v5M10 5.5v5',
+  broadcast: 'M2.5 8h3l5-4v8l-5-4M12.5 5.5a3.5 3.5 0 0 1 0 5',
+  onMessage: 'M2 3.5h12v7H6.5L3.5 13v-2.5H2z',
+  clone: 'M5.5 5.5h8v8h-8zM2.5 10.5v-8h8',
+  deleteClone: 'M5.5 5.5h8v8h-8zM2.5 10.5v-8h8M7.5 7.5l4 4M11.5 7.5l-4 4',
+  lastClone: 'M5.5 5.5h8v8h-8zM2.5 10.5v-8h8M8 9.5h3',
+  moveTo: 'M8 14s4.5-4.2 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 9.8 8 14 8 14zM8 8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
+  positionOf: 'M8 14s4.5-4.2 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 9.8 8 14 8 14zM8 8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
+  vector: 'M2.5 13.5v-11M2.5 13.5h11M2.5 13.5l7-7M9.5 6.5h-3M9.5 6.5v3',
+  splitVector: 'M2.5 8h4M6.5 8l7-5M6.5 8h7M6.5 8l7 5',
+  distance: 'M2.5 8h11M2.5 5.5v5M13.5 5.5v5',
+  setText: 'M3 3.5h10M8 3.5v9M6 12.5h4',
+  textOf: 'M3 3.5h10M8 3.5v9M6 12.5h4',
+  join: 'M2 5h5v6H2zM9 5h5v6H9zM7 8h2',
+  setSize: 'M2.5 13.5l4-4M2.5 13.5h4M2.5 13.5v-4M9.5 2.5h4v4M13.5 2.5l-4 4',
+  sizeOf: 'M2.5 13.5l4-4M2.5 13.5h4M2.5 13.5v-4M9.5 2.5h4v4M13.5 2.5l-4 4',
+  startMotion: 'M4.5 3l8 5-8 5z',
+  stopMotion: 'M4 4h8v8H4z',
+  resetObject: 'M2.5 8a5.5 5.5 0 1 0 1.6-3.9M2.5 2.5v3h3',
+  objectRef: 'M8 2l5.5 3v6L8 14l-5.5-3V5zM2.5 5L8 8l5.5-3M8 8v6',
+  isVisible: 'M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  frameTime: 'M2.5 3.5h11v9h-11zM5.5 3.5v9M10.5 3.5v9',
+  round: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5.5v5',
+  clamp: 'M2.5 3v10M13.5 3v10M5 8h6',
+  abs: 'M4 3v10M12 3v10M7 8h2',
+  min: 'M3 10.5l5-5 5 5',
+  max: 'M3 5.5l5 5 5-5'
+}
+const ALIAS: Record<string, string> = {
+  moveBy: 'move', turnTo: 'rotate', turnBy: 'rotate', rotationOf: 'rotate', changeSize: 'scale', setColor: 'color', colorOf: 'color',
+  showIf: 'eye', setProp: 'sliders', changeProp: 'sliders', offsetProp: 'sliders', propertyOf: 'sliders', text: 'text',
+  'recipe-cloneRow': 'clone', 'recipe-counterText': 'setText', 'recipe-wanderAround': 'moveTo'
+}
+for (const [k, v] of Object.entries(EXTRA)) (P as Record<string, string>)[k] ??= v
+for (const [k, v] of Object.entries(ALIAS)) (P as Record<string, string>)[k] ??= (P as Record<string, string>)[v] ?? EXTRA[v]
+
 export type IconName = keyof typeof P
 
 export const KIND_ICON: Record<ObjectKind, string> = {
@@ -164,7 +202,7 @@ export const KIND_ICON: Record<ObjectKind, string> = {
 export function Icon({ name, size = 16, ...rest }: { name: IconName | string; size?: number } & SVGProps<SVGSVGElement>): JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...rest}>
-      <path d={P[name] ?? P.plus} />
+      <path d={(P as Record<string, string>)[name] ?? P.plus} />
     </svg>
   )
 }

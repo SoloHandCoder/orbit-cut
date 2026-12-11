@@ -3,7 +3,10 @@ import { cubicBezierEase } from '../bezier'
 import { sampleTrack, setKey } from '../tracks'
 import { EASE_PRESETS } from '../presets'
 import { applyTransition } from '../transitions'
-import { addBehavior, evalGraph, evalGraphDetailed, freeSpot } from '../graph'
+import { freeSpot } from '../graph'
+import { behaviorScript } from '../scripts'
+import { setSimInput } from '../sim'
+import { simInputOf } from '../evaluate'
 import { evaluateObject } from '../evaluate'
 import { newObject, newProject, parseProject } from '../factory'
 import type { Keyframe, NodeGraph } from '../types'
@@ -68,54 +71,21 @@ describe('transitions', () => {
   })
 })
 
-describe('node graph', () => {
-  it('spin behavior = speed * t on ry', () => {
-    const g = addBehavior({ nodes: [], edges: [] }, 'spin', mk)
-    expect(evalGraph(g, 2).ry).toBeCloseTo(180)
-  })
-  it('detailed evaluation reports each node value for live display', () => {
-    const g = addBehavior({ nodes: [], edges: [] }, 'spin', mk)
-    const { values, offsets } = evalGraphDetailed(g, 1)
-    expect(values[`${g.nodes[0].id}:out`]).toBeCloseTo(90)
-    expect(values[`${g.nodes[1].id}:value`]).toBeCloseTo(90)
-    expect(offsets.ry).toBeCloseTo(90)
-  })
-  it('unconnected nodes still report a value', () => {
-    const g: NodeGraph = { nodes: [{ id: 'b', type: 'bob', position: { x: 0, y: 0 }, data: { amp: 1, freq: 0.25 } }], edges: [] }
-    expect(evalGraphDetailed(g, 1).values['b:out']).toBeCloseTo(1)
-  })
-  it('orbit starts at the origin offset (0,0)', () => {
-    const g = addBehavior({ nodes: [], edges: [] }, 'orbit', mk)
-    const o = evalGraph(g, 0)
-    expect(o.px).toBeCloseTo(0)
-    expect(o.pz).toBeCloseTo(0)
-  })
-  it('cycles evaluate without hanging', () => {
-    const g: NodeGraph = {
-      nodes: [
-        { id: 'a', type: 'add', position: { x: 0, y: 0 }, data: {} },
-        { id: 'o', type: 'output', position: { x: 0, y: 0 }, data: { prop: 'px' } }
-      ],
-      edges: [
-        { id: 'e1', source: 'a', target: 'a', targetHandle: 'a' },
-        { id: 'e2', source: 'a', target: 'o', targetHandle: 'value' }
-      ]
-    }
-    expect(evalGraph(g, 1).px).toBe(0)
-  })
-  it('dangling edge is ignored', () => {
-    const g: NodeGraph = {
-      nodes: [{ id: 'o', type: 'output', position: { x: 0, y: 0 }, data: { prop: 'px' } }],
-      edges: [{ id: 'e', source: 'missing', target: 'o', targetHandle: 'value' }]
-    }
-    expect(evalGraph(g, 1)).toEqual({})
-  })
-  it('pulse adds to all scale axes', () => {
+describe('motion on an object', () => {
+  it('a Spin forever script turns the object 90° a second', () => {
     const o = newObject('box')
-    o.graph = addBehavior(o.graph, 'pulse', mk)
+    const p = { ...newProject(), objects: [o], scripts: [behaviorScript('spin', o, mk)] }
+    setSimInput(simInputOf(p))
+    expect(evaluateObject(o, 2).ry).toBeCloseTo(180)
+  })
+  it('Pulse size grows every axis together', () => {
+    const o = newObject('box')
+    const p = { ...newProject(), objects: [o], scripts: [behaviorScript('pulse', o, mk)] }
+    setSimInput(simInputOf(p))
     const r = evaluateObject(o, 0.25)
     expect(r.sx).toBeCloseTo(1.1)
     expect(r.sz).toBeCloseTo(1.1)
+    setSimInput(simInputOf(newProject()))
   })
 })
 

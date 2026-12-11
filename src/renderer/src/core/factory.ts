@@ -1,3 +1,4 @@
+import { migrateObjectGraph } from './scripts'
 import { uid } from './ids'
 import { DEFAULT_VALUES, type AudioClip, type ImageAsset, type ObjectKind, type Project, type SceneObject, type SoundAsset, type TextStyle } from './types'
 
@@ -22,7 +23,7 @@ export function newObject(kind: ObjectKind, extra: Partial<SceneObject> = {}): S
   }
   return {
     id: uid('o'), name: names[kind], kind, color: '#7c5cff', visible: true,
-    base: { ...DEFAULT_VALUES }, tracks: {}, graph: { nodes: [], edges: [] }, ...extra
+    base: { ...DEFAULT_VALUES }, tracks: {}, ...extra
   }
 }
 
@@ -42,7 +43,7 @@ export function newProject(): Project {
   cam.base.py = 0.5
   return {
     version: 1, name: 'Untitled', duration: 6, fps: 30, aspect: '16:9', background: '#0d0f1a',
-    images: {}, fonts: {}, sounds: {}, clips: [], objects: [cam], cameraId: cam.id, variables: []
+    images: {}, fonts: {}, sounds: {}, clips: [], objects: [cam], cameraId: cam.id, variables: [], scripts: []
   }
 }
 
@@ -53,7 +54,6 @@ export function parseProject(json: string): Project {
   for (const o of p.objects) {
     o.base = { ...DEFAULT_VALUES, ...o.base }
     o.tracks ??= {}
-    o.graph ??= { nodes: [], edges: [] }
   }
   if (!p.objects.some((o) => o.id === p.cameraId)) {
     const cam = newObject('camera')
@@ -66,6 +66,15 @@ export function parseProject(json: string): Project {
   p.sounds ??= {}
   p.clips ??= []
   p.variables ??= []
+  p.scripts ??= []
+  // Before 0.7 each object had its own script; now scripts belong to the project.
+  for (const o of p.objects) {
+    if (o.graph) {
+      const script = migrateObjectGraph(o, o.graph, uid)
+      if (script) p.scripts.push(script)
+      delete o.graph
+    }
+  }
   for (const o of p.objects) if (o.kind === 'text') o.text = { ...DEFAULT_TEXT, ...o.text }
   return p
 }

@@ -4,14 +4,21 @@ import {
   type Node, type Edge, type NodeChangeset, type EdgeChangeset, type Connection, type NodeProps
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { NODE_SPECS, freeSpot, isFlowHandle, type Val } from '../core/graph'
+import {
+  defaultData, freeSpot, isFlowHandle, isVec, NODE_SPECS, NODE_W, PROP_OPTIONS, portType, toVec, typesFit, varFits,
+  vecField, type PortType, type Row, type Val
+} from '../core/graph'
 import { uid } from '../core/ids'
-import { ANIM_PROPS, PROP_LABELS, type GNode, type GNodeType, type NodeGraph, type Variable, type VarType } from '../core/types'
+import type { GNode, GNodeType, NodeGraph, Variable, VarType } from '../core/types'
 import { Icon } from '../ui/icons'
 import { Menu, type MenuItem } from '../ui/Menu'
 import { BlockSearch, type WireEnd } from './BlockSearch'
 
 export const DRAG_TYPE = 'application/x-orbit-node'
+/** A variable dragged from the Variables panel. */
+export const VAR_DRAG = 'application/x-orbit-var'
+/** An object dragged from the Objects panel. */
+export const OBJ_DRAG = 'application/x-orbit-object'
 
 export interface CanvasObject { id: string; name: string }
 interface Ctx {
@@ -19,110 +26,248 @@ interface Ctx {
   values: Record<string, Val>
   variables: Variable[]
   objects: CanvasObject[]
-  selfName: string
-  update: (id: string, k: string, v: number | string) => void
+  update: (id: string, patch: Record<string, number | string | null>) => void
   newVariable: (type: VarType) => string
+  openMenu: (x: number, y: number, items: MenuItem[]) => void
 }
 const GraphCtx = createContext<Ctx | null>(null)
 
-const FIELD_LABEL: Record<string, string> = {
-  value: 'Value', amp: 'Size', freq: 'Speed', speed: 'Speed', amount: 'Amount', radius: 'Radius', prop: 'Adds to',
-  seconds: 'Every', time: 'At', var: 'Variable', by: 'By', color: 'Color', hue: 'Hue turn', light: 'Lighter',
-  obj: 'Object', mode: 'Do', times: 'Times', min: 'From', max: 'To', on: 'Value', a: 'A', b: 'B', op: 'Is', height: 'Height', bpm: 'Beats/min'
+export const VAR_TYPE_LABEL: Record<VarType, string> = {
+  number: 'number', bool: 'true/false', color: 'color', text: 'text', vector: 'position', object: 'object'
 }
-const FIELD_UNIT: Partial<Record<GNodeType, Record<string, string>>> = {
-  spin: { speed: '°/s' }, orbit: { speed: '°/s' }, bob: { freq: '/s' }, pulse: { freq: '/s' }, wobble: { freq: '/s', amp: '°' }, sin: { freq: '/s' },
-  everySeconds: { seconds: 's' }, atTime: { time: 's' }, shiftColor: { hue: '°', light: '%' }, sway: { amp: '°' }
+export const VAR_ICON: Record<VarType, string> = {
+  number: 'varNumber', bool: 'varBool', color: 'varColor', text: 'text', vector: 'move', object: 'box'
 }
-const PORT_LABEL: Record<string, string> = {
-  t: 'Time (optional)', value: 'Value', cond: 'Check', in: 'In', a: 'A', b: 'B', by: 'By', color: 'Color', amount: 'Amount'
-}
-const FLOW_LABEL: Record<string, string> = { then: 'Then', true: 'If true', false: 'If false', loop: 'Each time', }
-const VAR_TYPE_LABEL: Record<VarType, string> = { number: 'number', bool: 'true/false', color: 'color' }
 
 const fmtNum = (v: number): string => (Math.abs(v) >= 100 ? v.toFixed(0) : Number.isInteger(v) ? String(v) : v.toFixed(2))
 
-/** How a live value reads: colors as a swatch, checks as true/false, numbers short. */
-function LiveValue({ v, bool }: { v: Val | undefined; bool?: boolean }): JSX.Element {
+/** How a value reads: colors as a swatch, objects by name, true/false as words, numbers short. */
+export function LiveValue({ v, type, objects }: { v: Val | undefined; type?: PortType | VarType; objects: CanvasObject[] }): JSX.Element {
   if (v === undefined) return <>–</>
-  if (typeof v === 'string') return <span className="live-color"><i style={{ background: v }} />{v}</span>
-  if (bool) return <>{v ? 'true' : 'false'}</>
+  if (isVec(v)) return <>{v.map(fmtNum).join(', ')}</>
+  if (typeof v === 'string') {
+    if (/^#[0-9a-f]{6}$/i.test(v)) return <span className="live-color"><i style={{ background: v }} />{v}</span>
+    if (v.startsWith('@')) {
+      const id = v.slice(1)
+      const o = objects.find((x) => x.id === id)
+      return <>{o ? o.name : id.includes('~') ? `copy ${id.split('~')[1]}` : '–'}</>
+    }
+    if (v === '' && type === 'object') return <>nothing</>
+    return <>“{v}”</>
+  }
+  if (type === 'bool') return <>{v ? 'true' : 'false'}</>
   return <>{fmtNum(v)}</>
 }
 
-function Field({ id, g, k }: { id: string; g: GNode; k: string }): JSX.Element {
+/** The type an input's field edits: a Set variable's value follows the variable it sets. */
+function fieldType(g: GNode, row: Row, variables: Variable[]): PortType {
+  if ((g.type === 'setVar' && row.id === 'value') || (g.type === 'changeVar' && row.id === 'by')) {
+    const v = variables.find((x) => x.id === g.data.var)
+    if (v) return v.type === 'object' && g.type === 'changeVar' ? 'number' : v.type
+  }
+  return row.type ?? 'any'
+}
+
+const stop = (e: React.KeyboardEvent): void => e.stopPropagation()
+
+function NumberInput({ value, onChange, label }: { value: number; onChange: (v: number) => void; label?: string }): JSX.Element {
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <input
+      type="number"
+      step="0.1"
+      aria-label={label}
+      value={draft ?? String(value)}
+      onKeyDown={stop}
+      onChange={(e) => {
+        setDraft(e.target.value)
+        if (e.target.value !== '' && Number.isFinite(+e.target.value)) onChange(+e.target.value)
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  )
+}
+
+/** The inline editor for an input that has no wire and no variable. */
+function ValueField({ g, row, type }: { g: GNode; row: Row; type: PortType }): JSX.Element {
+  const ctx = useContext(GraphCtx)!
+  const raw = g.data[row.id] ?? row.def
+  const set = (v: number | string): void => ctx.update(g.id, { [row.id]: v })
+  switch (type) {
+    case 'number':
+      return (
+        <span className="gfield-input">
+          <NumberInput value={Number(raw) || 0} onChange={set} label={row.label} />
+          {row.unit && <em>{row.unit}</em>}
+        </span>
+      )
+    case 'bool':
+      return (
+        <select aria-label={row.label} value={Number(raw) ? '1' : '0'} onChange={(e) => set(+e.target.value)}>
+          <option value="1">true</option>
+          <option value="0">false</option>
+        </select>
+      )
+    case 'color':
+      return <input type="color" aria-label={row.label} value={/^#[0-9a-f]{6}$/i.test(String(raw)) ? String(raw) : '#ffffff'} onChange={(e) => set(e.target.value)} />
+    case 'vector': {
+      const v = toVec(raw as Val)
+      return (
+        <span className="gfield-vec">
+          {(['x', 'y', 'z'] as const).map((axis, i) => (
+            <NumberInput key={axis} label={`${row.label} ${axis.toUpperCase()}`} value={v[i]} onChange={(x) => {
+              const next = [...v] as typeof v
+              next[i] = x
+              set(vecField(next))
+            }} />
+          ))}
+        </span>
+      )
+    }
+    case 'object': {
+      const id = String(raw ?? '')
+      return (
+        <select aria-label={row.label} className={ctx.objects.some((o) => o.id === id) ? '' : 'empty'} value={ctx.objects.some((o) => o.id === id) ? id : ''} onChange={(e) => set(e.target.value)}>
+          <option value="" disabled>Pick an object</option>
+          {ctx.objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+        </select>
+      )
+    }
+    default:
+      return (
+        <input
+          type="text"
+          className="text-field"
+          aria-label={row.label}
+          value={String(raw ?? '')}
+          onKeyDown={stop}
+          onChange={(e) => {
+            const s = e.target.value
+            // Plain numbers typed into an "anything" input are kept as numbers.
+            set(s.trim() !== '' && Number.isFinite(+s) && !/^0\d/.test(s.trim()) ? +s : s)
+          }}
+        />
+      )
+  }
+}
+
+/** A choice that can't be wired: a variable, a property, a mode, a message… */
+function ChoiceField({ g, row }: { g: GNode; row: Row }): JSX.Element {
   const ctx = useContext(GraphCtx)!
   const spec = NODE_SPECS[g.type]
-  const v = g.data[k] ?? spec.fields[k]
-  const stop = (e: React.KeyboardEvent): void => e.stopPropagation()
-  if (k === 'prop') {
-    return (
-      <select value={String(v)} onChange={(e) => ctx.update(id, k, e.target.value)}>
-        <option value="scale">Size (all axes)</option>
-        {ANIM_PROPS.map((p) => <option key={p} value={p}>{PROP_LABELS[p]}</option>)}
-      </select>
-    )
-  }
-  if (k === 'var') {
-    const types = spec.varTypes ?? ['number', 'bool', 'color']
+  const v = g.data[row.id] ?? row.def ?? ''
+  const set = (x: number | string): void => ctx.update(g.id, { [row.id]: x })
+  if (row.field === 'var') {
+    const types = spec.varTypes ?? (['number', 'bool', 'color', 'text', 'vector', 'object'] as VarType[])
     const list = ctx.variables.filter((x) => types.includes(x.type))
+    const ok = list.some((x) => x.id === v)
     return (
       <select
-        value={list.some((x) => x.id === v) ? String(v) : ''}
-        className={list.some((x) => x.id === v) ? '' : 'empty'}
+        aria-label={row.label}
+        value={ok ? String(v) : ''}
+        className={ok ? '' : 'empty'}
         onChange={(e) => {
-          if (e.target.value === '+new') ctx.update(id, k, ctx.newVariable(types[0]))
-          else ctx.update(id, k, e.target.value)
+          const val = e.target.value
+          if (val.startsWith('+new:')) set(ctx.newVariable(val.slice(5) as VarType))
+          else set(val)
         }}
       >
         <option value="" disabled>Pick one</option>
         {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        <option value="+new">New {VAR_TYPE_LABEL[types[0]]} variable…</option>
+        {types.map((t) => <option key={t} value={`+new:${t}`}>New {VAR_TYPE_LABEL[t]} variable…</option>)}
       </select>
     )
   }
-  if (k === 'obj') {
+  if (row.field === 'prop') {
     return (
-      <select value={String(v)} onChange={(e) => ctx.update(id, k, e.target.value)}>
-        <option value="self">This object ({ctx.selfName})</option>
-        {ctx.objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+      <select aria-label={row.label} value={String(v)} onChange={(e) => set(e.target.value)}>
+        {PROP_OPTIONS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
       </select>
     )
   }
-  if (k === 'mode') {
+  if (row.field === 'select') {
     return (
-      <select value={String(v)} onChange={(e) => ctx.update(id, k, e.target.value)}>
-        <option value="hide">Hide</option>
-        <option value="show">Show</option>
-        <option value="toggle">Switch</option>
+      <select aria-label={row.label} className={g.type === 'compare' ? 'op' : ''} value={String(v)} onChange={(e) => set(e.target.value)}>
+        {row.options?.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
       </select>
     )
   }
-  if (k === 'op') {
-    return (
-      <select className="op" value={String(v)} onChange={(e) => ctx.update(id, k, e.target.value)}>
-        {['>', '<', '=', '≥', '≤', '≠'].map((o) => <option key={o} value={o}>{o}</option>)}
-      </select>
-    )
-  }
-  const boolTarget = k === 'on' || (g.type === 'setVar' && k === 'value' && ctx.variables.find((x) => x.id === g.data.var)?.type === 'bool')
-  if (boolTarget) {
-    return (
-      <select value={Number(v) ? '1' : '0'} onChange={(e) => ctx.update(id, k, +e.target.value)}>
-        <option value="1">true</option>
-        <option value="0">false</option>
-      </select>
-    )
-  }
-  if (typeof spec.fields[k] === 'string') {
-    return <input type="color" value={String(v)} onChange={(e) => ctx.update(id, k, e.target.value)} />
+  if (row.field === 'number') return <span className="gfield-input"><NumberInput value={Number(v) || 0} onChange={set} label={row.label} />{row.unit && <em>{row.unit}</em>}</span>
+  return <input type="text" className="text-field" aria-label={row.label} value={String(v)} onKeyDown={stop} onChange={(e) => set(e.target.value)} />
+}
+
+/** An input: wire handle, label, and either a variable chip or a field, with a slot to drop a variable on. */
+function InputRow({ g, row, plugged }: { g: GNode; row: Row; plugged: boolean }): JSX.Element {
+  const ctx = useContext(GraphCtx)!
+  const [over, setOver] = useState(false)
+  const type = fieldType(g, row, ctx.variables)
+  const boundId = String(g.data[`$${row.id}`] ?? '')
+  const bound = ctx.variables.find((v) => v.id === boundId)
+  const fits = ctx.variables.filter((v) => varFits(v.type, row.type ?? 'any'))
+  const bind = (id: string | null): void => ctx.update(g.id, { [`$${row.id}`]: id })
+  const slotMenu = (e: React.MouseEvent): void => {
+    e.stopPropagation()
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    ctx.openMenu(r.left, r.bottom + 4, [
+      { kind: 'heading', label: `Use a variable for ${row.label}` },
+      ...(fits.length
+        ? fits.map((v): MenuItem => ({ label: v.name, icon: VAR_ICON[v.type], checked: v.id === boundId, onSelect: () => bind(v.id) }))
+        : [{ label: 'No variables of this kind yet', disabled: true } as MenuItem]),
+      ...(row.type && row.type !== 'any' && row.type !== 'bool'
+        ? [{ kind: 'separator' } as MenuItem, { label: `New ${VAR_TYPE_LABEL[row.type as VarType]} variable`, icon: 'plus', onSelect: () => bind(ctx.newVariable(row.type as VarType)) } as MenuItem]
+        : []),
+      ...(bound ? [{ kind: 'separator' } as MenuItem, { label: 'Stop using a variable', icon: 'close', onSelect: () => bind(null) } as MenuItem] : [])
+    ])
   }
   return (
-    <span className="gfield-input">
-      <input type="number" step="0.1" value={Number(v)} onKeyDown={stop}
-        onChange={(e) => e.target.value !== '' && Number.isFinite(+e.target.value) && ctx.update(id, k, +e.target.value)} />
-      {FIELD_UNIT[g.type]?.[k] && <em>{FIELD_UNIT[g.type]![k]}</em>}
-    </span>
+    <div
+      className={`gport in with-field ${over ? 'drop-over' : ''}`}
+      onDragOver={(e) => {
+        const isVar = e.dataTransfer.types.includes(VAR_DRAG)
+        const isObj = e.dataTransfer.types.includes(OBJ_DRAG) && row.type === 'object'
+        if (plugged || (!isVar && !isObj)) return
+        e.preventDefault()
+        e.stopPropagation()
+        e.dataTransfer.dropEffect = 'link'
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false)
+        const varId = e.dataTransfer.getData(VAR_DRAG)
+        const objId = e.dataTransfer.getData(OBJ_DRAG)
+        if (!varId && !objId) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (varId) {
+          const v = ctx.variables.find((x) => x.id === varId)
+          if (v && varFits(v.type, row.type ?? 'any')) bind(varId)
+        } else if (objId && row.type === 'object') ctx.update(g.id, { [row.id]: objId, [`$${row.id}`]: null })
+      }}
+    >
+      <Handle type="target" position={Position.Left} id={row.id} className={`t-${row.type}`} />
+      <span className="gport-label">{row.label}</span>
+      {!plugged && (
+        <span className="gfield nodrag">
+          <button
+            className={`var-slot ${bound ? 'on' : ''}`}
+            title={bound ? `Using the variable ${bound.name}` : 'Use a variable here (or drag one onto this row)'}
+            aria-label={`Variable for ${row.label}`}
+            onClick={slotMenu}
+          >
+            <Icon name={bound ? VAR_ICON[bound.type] : VAR_ICON[(row.type ?? 'number') as VarType] ?? 'varNumber'} size={11} />
+          </button>
+          {bound ? (
+            <span className="var-chip" title={`${bound.name} (variable)`}>
+              <span>{bound.name}</span>
+              <button aria-label={`Stop using ${bound.name}`} onClick={() => bind(null)}><Icon name="close" size={10} /></button>
+            </span>
+          ) : (
+            <ValueField g={g} row={row} type={type} />
+          )}
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -133,74 +278,58 @@ function GraphNode({ id, data, selected }: NodeProps): JSX.Element {
   const plugged = (h: string): boolean => ctx.graph.edges.some((e) => e.target === id && e.targetHandle === h)
   const flowOuts = spec.flowOuts ?? []
   const single = flowOuts.length === 1
-  // Inputs without a field first, then fields in their own order (so Compare reads A > B).
-  const rows = [...spec.inputs.filter((h) => !(h in spec.fields)), ...Object.keys(spec.fields)]
-  const hasBody = rows.length > 0 || spec.outputs.length > 1 || (!single && flowOuts.length > 0)
   const variable = ctx.variables.find((x) => x.id === g.data.var)
-  const isBool = spec.kind === 'logic' || variable?.type === 'bool'
 
   let live: JSX.Element | null = null
-  if (g.type === 'output') {
-    const v = ctx.values[`${id}:value`]
-    live = <>{v === undefined ? 'Not connected' : <>Adding <LiveValue v={v} /></>}</>
-  } else if (g.type === 'colorOut') {
-    const v = ctx.values[`${id}:color`]
-    live = v === undefined ? <>Not connected</> : <LiveValue v={v} />
-  } else if (g.type === 'visibleOut') {
-    const v = ctx.values[`${id}:cond`]
-    live = <>{v === undefined ? 'Not connected' : v ? 'Showing' : 'Hidden'}</>
-  } else if (spec.flowIn && variable) {
-    live = <>{variable.name} is <LiveValue v={ctx.values[`var:${variable.id}`]} bool={variable.type === 'bool'} /></>
-  } else if (spec.outputs.length === 1) {
-    live = <LiveValue v={ctx.values[`${id}:${spec.outputs[0]}`]} bool={isBool} />
+  if (spec.flowIn && variable) {
+    live = <>{variable.name} is <LiveValue v={ctx.values[`var:${variable.id}`]} type={variable.type} objects={ctx.objects} /></>
+  } else if (g.type === 'clone') {
+    const v = ctx.values[`${id}:clone`]
+    live = <>{v ? <>Made <LiveValue v={v} type="object" objects={ctx.objects} /></> : 'No copy yet'}</>
+  } else if (!spec.flowIn && spec.outputs.length === 1) {
+    live = <LiveValue v={ctx.values[`${id}:${spec.outputs[0].id}`]} type={g.type === 'getVar' ? variable?.type : spec.outputs[0].type} objects={ctx.objects} />
   }
+  const liveHandle = spec.outputs.length === 1 && (!spec.flowIn || g.type === 'clone') ? spec.outputs[0] : null
+  const outRows = spec.outputs.length > 1 ? spec.outputs : []
 
   return (
     <div className={`gnode kind-${spec.kind} ${selected ? 'selected' : ''} ${ctx.graph.disabled ? 'off' : ''}`}>
       <div className="gnode-head">
-        {spec.flowIn && <Handle type="target" position={Position.Left} id="run" className="flow" title="Run: connect a Then wire here" />}
+        {spec.flowIn && <Handle type="target" position={Position.Left} id="run" className="flow" title="Run: an arrow from an event or another action starts this" />}
         <Icon name={g.type} size={14} />
         <span className="gnode-title">{spec.label}</span>
-        {single && <Handle type="source" position={Position.Right} id={flowOuts[0]} className="flow" title="Then: what to do next" />}
+        {single && <Handle type="source" position={Position.Right} id={flowOuts[0].id} className="flow" title="Then: what to do next" />}
       </div>
-      {hasBody && (
-      <div className="gnode-body">
-        {rows.map((k) => {
-          if (!spec.inputs.includes(k)) {
-            return (
-              <label key={k} className="gfield nodrag">
-                <span>{FIELD_LABEL[k] ?? k}</span>
-                <Field id={id} g={g} k={k} />
+      {(spec.rows.length > 0 || outRows.length > 0 || !single && flowOuts.length > 0) && (
+        <div className="gnode-body">
+          {spec.rows.map((row) =>
+            row.type ? (
+              <InputRow key={row.id} g={g} row={row} plugged={plugged(row.id)} />
+            ) : (
+              <label key={row.id} className="gfield nodrag">
+                <span>{row.label}</span>
+                <ChoiceField g={g} row={row} />
               </label>
             )
-          }
-          const inline = k in spec.fields && !plugged(k)
-          return (
-            <div className={`gport in ${inline ? 'with-field' : ''}`} key={k}>
-              <Handle type="target" position={Position.Left} id={k} />
-              <span>{FIELD_LABEL[k] && inline ? FIELD_LABEL[k] : PORT_LABEL[k] ?? k.toUpperCase()}</span>
-              {inline && <span className="gfield nodrag"><Field id={id} g={g} k={k} /></span>}
+          )}
+          {outRows.map((o) => (
+            <div className="gport out" key={o.id}>
+              <span>{o.label} <LiveValue v={ctx.values[`${id}:${o.id}`]} type={o.type} objects={ctx.objects} /></span>
+              <Handle type="source" position={Position.Right} id={o.id} className={`t-${o.type}`} />
             </div>
-          )
-        })}
-        {spec.outputs.length > 1 && spec.outputs.map((h) => (
-          <div className="gport out" key={h}>
-            <span>{h.toUpperCase()} <LiveValue v={ctx.values[`${id}:${h}`]} /></span>
-            <Handle type="source" position={Position.Right} id={h} />
-          </div>
-        ))}
-        {!single && flowOuts.map((h) => (
-          <div className="gport out flow-row" key={h}>
-            <span>{FLOW_LABEL[h] ?? h}</span>
-            <Handle type="source" position={Position.Right} id={h} className="flow" />
-          </div>
-        ))}
-      </div>
+          ))}
+          {!single && flowOuts.map((h) => (
+            <div className="gport out flow-row" key={h.id}>
+              <span>{h.label}</span>
+              <Handle type="source" position={Position.Right} id={h.id} className="flow" />
+            </div>
+          ))}
+        </div>
       )}
       {live && (
         <div className="gnode-live" title="Value right now, at the playhead">
           <span>{live}</span>
-          {spec.outputs.length === 1 && <Handle type="source" position={Position.Right} id={spec.outputs[0]} />}
+          {liveHandle && <Handle type="source" position={Position.Right} id={liveHandle.id} className={`t-${liveHandle.type}`} />}
         </div>
       )}
     </div>
@@ -209,17 +338,17 @@ function GraphNode({ id, data, selected }: NodeProps): JSX.Element {
 
 const nodeTypes = { g: GraphNode }
 
-export interface NodeCanvasHandle { addAtCenter: (t: GNodeType) => void }
+export interface NodeCanvasHandle { addAtCenter: (t: GNodeType, data?: Record<string, number | string>) => void }
 
-export function NodeCanvas({ objId, graph, values, setGraph, onReady, variables, objects, selfName, newVariable }: {
-  objId: string
+export function NodeCanvas({ graphKey, graph, values, onChange, onReady, variables, objects, newVariable }: {
+  /** Changes when another script is shown (to fit the view). */
+  graphKey: string
   graph: NodeGraph
   values: Record<string, Val>
-  setGraph: (id: string, g: NodeGraph, history?: boolean) => void
+  onChange: (g: NodeGraph, history?: boolean) => void
   onReady?: (h: NodeCanvasHandle) => void
   variables: Variable[]
   objects: CanvasObject[]
-  selfName: string
   newVariable: (type: VarType) => string
 }): JSX.Element {
   const rf = useReactFlow()
@@ -241,37 +370,38 @@ export function NodeCanvas({ objId, graph, values, setGraph, onReady, variables,
       return graph.edges.map((e) => {
         const st = typeOf.get(e.source)
         const flow = !!st && isFlowHandle(st, e.sourceHandle, 'source')
-        return { ...old.get(e.id), id: e.id, source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle, className: flow ? 'flow' : 'data', animated: false }
+        const t = st && !flow ? portType(st, e.sourceHandle, 'source') : null
+        return { ...old.get(e.id), id: e.id, source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle, className: flow ? 'flow' : `data t-${t ?? 'any'}`, animated: false }
       })
     })
   }, [graph])
 
-  // Fit the view when switching objects.
+  // Fit the view when switching scripts.
   useEffect(() => {
-    const t = setTimeout(() => rf.fitView({ maxZoom: 1, padding: '15%', duration: 200 }), 60)
+    const t = setTimeout(() => rf.fitView({ maxZoom: 1, minZoom: 0.55, padding: '15%', duration: 200 }), 60)
     return () => clearTimeout(t)
-  }, [objId, rf])
+  }, [graphKey, rf])
 
-  const add = useCallback((type: GNodeType, position: { x: number; y: number }) => {
-    const n: GNode = { id: uid('n'), type, position, data: { ...NODE_SPECS[type].fields } }
-    setGraph(objId, { ...graph, nodes: [...graph.nodes, n] })
+  const add = useCallback((type: GNodeType, position: { x: number; y: number }, data: Record<string, number | string> = {}) => {
+    const n: GNode = { id: uid('n'), type, position, data: { ...defaultData(type), ...data } }
+    onChange({ ...graph, nodes: [...graph.nodes, n] })
     // If it landed outside the visible area, glide over to it.
     const el = document.querySelector('.react-flow')?.getBoundingClientRect()
     if (el) {
       const a = rf.flowToScreenPosition(position)
-      const b = rf.flowToScreenPosition({ x: position.x + 230, y: position.y + 170 })
+      const b = rf.flowToScreenPosition({ x: position.x + NODE_W, y: position.y + 170 })
       if (a.x < el.left || a.y < el.top || b.x > el.right || b.y > el.bottom) {
-        rf.setCenter(position.x + 115, position.y + 80, { zoom: rf.getZoom(), duration: 200 })
+        rf.setCenter(position.x + NODE_W / 2, position.y + 80, { zoom: rf.getZoom(), duration: 200 })
       }
     }
-  }, [graph, objId, setGraph, rf])
+  }, [graph, onChange, rf])
 
   useEffect(() => {
     onReady?.({
-      addAtCenter: (type) => {
+      addAtCenter: (type, data) => {
         const el = document.querySelector('.react-flow')?.getBoundingClientRect()
-        const p = el ? rf.screenToFlowPosition({ x: el.left + el.width / 2 - 90, y: el.top + el.height / 2 - 50 }) : { x: 0, y: 0 }
-        add(type, freeSpot(graph, p))
+        const p = el ? rf.screenToFlowPosition({ x: el.left + el.width / 2 - 110, y: el.top + el.height / 2 - 60 }) : { x: 0, y: 0 }
+        add(type, freeSpot(graph, p), data)
       }
     })
   }, [add, graph, onReady, rf])
@@ -284,18 +414,19 @@ export function NodeCanvas({ objId, graph, values, setGraph, onReady, variables,
     const dropped = list.some((c) => c.type === 'position' && !c.dragging)
     if (!removed && !dropped) return
     const ids = new Set(next.map((n) => n.id))
-    setGraph(objId, {
+    onChange({
+      ...graph,
       nodes: next.map((n) => ({ ...(n.data.g as GNode), position: n.position })),
       edges: graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target))
     }, removed)
-  }, [nodes, graph, objId, setGraph])
+  }, [nodes, graph, onChange])
 
   const onEdgesChange = useCallback((changes: EdgeChangeset<Edge>) => {
     const next = changes.applyTo(edges)
     setEdges(next)
     if (!changes.toArray().some((c) => c.type === 'remove')) return
-    setGraph(objId, { ...graph, edges: graph.edges.filter((e) => next.some((n) => n.id === e.id)) })
-  }, [edges, graph, objId, setGraph])
+    onChange({ ...graph, edges: graph.edges.filter((e) => next.some((n) => n.id === e.id)) })
+  }, [edges, graph, onChange])
 
   const openSearch = useCallback((x: number, y: number, from: WireEnd | null = null) => {
     setMenu(null)
@@ -306,41 +437,41 @@ export function NodeCanvas({ objId, graph, values, setGraph, onReady, variables,
   const pick = useCallback((type: GNodeType) => {
     if (!search) return
     const spec = NODE_SPECS[type]
-    const n: GNode = { id: uid('n'), type, position: { x: search.at.x - 20, y: search.at.y - 20 }, data: { ...spec.fields } }
+    const n: GNode = { id: uid('n'), type, position: { x: search.at.x - 20, y: search.at.y - 20 }, data: defaultData(type) }
     let edges = graph.edges
     const f = search.from
     if (f) {
       if (f.side === 'source') {
-        const targetHandle = f.flow ? 'run' : (spec.inputs.find((h) => h !== 't') ?? spec.inputs[0])
+        const targetHandle = f.flow ? 'run' : spec.rows.find((r) => r.type && r.id !== 't' && typesFit(f.type ?? 'any', r.type))?.id
         if (targetHandle) edges = [...edges, { id: uid('e'), source: f.nodeId, sourceHandle: f.handleId, target: n.id, targetHandle }]
       } else {
-        const sourceHandle = f.flow ? spec.flowOuts?.[0] : spec.outputs[0]
+        const sourceHandle = f.flow ? spec.flowOuts?.[0]?.id : spec.outputs.find((o) => typesFit(o.type, f.type ?? 'any'))?.id
         // A value input takes one wire.
         if (!f.flow) edges = edges.filter((e) => !(e.target === f.nodeId && e.targetHandle === f.handleId))
         // A block dropped to the left of its wire's end should sit left of it.
-        n.position.x -= 230
+        n.position.x -= NODE_W
         if (sourceHandle) edges = [...edges, { id: uid('e'), source: n.id, sourceHandle, target: f.nodeId, targetHandle: f.handleId }]
       }
     }
-    setGraph(objId, { ...graph, nodes: [...graph.nodes, n], edges })
+    onChange({ ...graph, nodes: [...graph.nodes, n], edges })
     setSearch(null)
-  }, [search, graph, objId, setGraph])
-
-  const nodeMenu = useCallback((id: string): MenuItem[] => [
-    { label: 'Duplicate', icon: 'copy', shortcut: 'Ctrl+D', onSelect: () => duplicate([id]) },
-    { label: 'Delete', icon: 'trash', shortcut: 'Del', danger: true, onSelect: () => setGraph(objId, { ...graph, nodes: graph.nodes.filter((n) => n.id !== id), edges: graph.edges.filter((e) => e.source !== id && e.target !== id) }) },
-    { kind: 'separator' },
-    { label: 'Add a block here…', icon: 'search', shortcut: 'Shift+A', onSelect: () => openSearch(mouse.current.x, mouse.current.y) }
-  ], [graph, objId, setGraph, openSearch])
+  }, [search, graph, onChange])
 
   /** Copies blocks (and the wires between them) a little down and to the right. */
-  const duplicate = (ids: string[]): void => {
+  const duplicate = useCallback((ids: string[]): void => {
     const map = new Map(ids.map((id) => [id, uid('n')]))
     const copies = graph.nodes.filter((n) => map.has(n.id)).map((n) => ({ ...n, id: map.get(n.id)!, position: { x: n.position.x + 40, y: n.position.y + 40 }, data: { ...n.data } }))
     const wires = graph.edges.filter((e) => map.has(e.source) && map.has(e.target)).map((e) => ({ ...e, id: uid('e'), source: map.get(e.source)!, target: map.get(e.target)! }))
-    setGraph(objId, { ...graph, nodes: [...graph.nodes, ...copies], edges: [...graph.edges, ...wires] })
+    onChange({ ...graph, nodes: [...graph.nodes, ...copies], edges: [...graph.edges, ...wires] })
     setNodes((ns) => ns.map((n) => ({ ...n, selected: false })))
-  }
+  }, [graph, onChange])
+
+  const nodeMenu = useCallback((id: string): MenuItem[] => [
+    { label: 'Duplicate', icon: 'copy', shortcut: 'Ctrl+D', onSelect: () => duplicate([id]) },
+    { label: 'Delete', icon: 'trash', shortcut: 'Del', danger: true, onSelect: () => onChange({ ...graph, nodes: graph.nodes.filter((n) => n.id !== id), edges: graph.edges.filter((e) => e.source !== id && e.target !== id) }) },
+    { kind: 'separator' },
+    { label: 'Add a block here…', icon: 'search', shortcut: 'Shift+A', onSelect: () => openSearch(mouse.current.x, mouse.current.y) }
+  ], [graph, onChange, openSearch, duplicate])
 
   // Shift+A opens the search at the mouse (as in Blender); Ctrl+D duplicates the selected blocks.
   useEffect(() => {
@@ -365,12 +496,15 @@ export function NodeCanvas({ objId, graph, values, setGraph, onReady, variables,
   })
 
   const typeOf = useCallback((id: string) => graph.nodes.find((n) => n.id === id)?.type, [graph])
-  /** Do-next wires only go into Run; value wires only into value inputs. */
+  /** Arrows only go into Run; value wires only into inputs that can take their kind of value. */
   const isValidConnection = useCallback((c: Connection | Edge) => {
     if (c.source === c.target) return false
     const st = typeOf(c.source), tt = typeOf(c.target)
     if (!st || !tt) return false
-    return isFlowHandle(st, c.sourceHandle, 'source') === isFlowHandle(tt, c.targetHandle, 'target')
+    const sf = isFlowHandle(st, c.sourceHandle, 'source'), tf = isFlowHandle(tt, c.targetHandle, 'target')
+    if (sf || tf) return sf && tf
+    const a = portType(st, c.sourceHandle, 'source'), b = portType(tt, c.targetHandle, 'target')
+    return !!a && !!b && typesFit(a, b)
   }, [typeOf])
 
   const onConnect = useCallback((c: Connection) => {
@@ -379,29 +513,51 @@ export function NodeCanvas({ objId, graph, values, setGraph, onReady, variables,
     const kept = c.targetHandle === 'run'
       ? graph.edges.filter((e) => !(e.source === c.source && e.sourceHandle === c.sourceHandle && e.target === c.target))
       : graph.edges.filter((e) => !(e.target === c.target && e.targetHandle === c.targetHandle))
-    setGraph(objId, { ...graph, edges: [...kept, { id: uid('e'), source: c.source, sourceHandle: c.sourceHandle, target: c.target, targetHandle: c.targetHandle }] })
-  }, [graph, objId, setGraph, isValidConnection])
+    onChange({ ...graph, edges: [...kept, { id: uid('e'), source: c.source, sourceHandle: c.sourceHandle, target: c.target, targetHandle: c.targetHandle }] })
+  }, [graph, onChange, isValidConnection])
 
-  const update = useCallback((id: string, k: string, v: number | string) =>
-    setGraph(objId, { ...graph, nodes: graph.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, [k]: v } } : n)) }), [graph, objId, setGraph])
+  const update = useCallback((id: string, patch: Record<string, number | string | null>) =>
+    onChange({
+      ...graph,
+      nodes: graph.nodes.map((n) => {
+        if (n.id !== id) return n
+        const data = { ...n.data }
+        for (const [k, v] of Object.entries(patch)) {
+          if (v === null) delete data[k]
+          else data[k] = v
+        }
+        return { ...n, data }
+      })
+    }), [graph, onChange])
+
+  const openMenu = useCallback((x: number, y: number, items: MenuItem[]) => {
+    setSearch(null)
+    setMenu({ x, y, items })
+  }, [])
 
   return (
-    <GraphCtx.Provider value={{ graph, values, update, variables, objects, selfName, newVariable }}>
+    <GraphCtx.Provider value={{ graph, values, update, variables, objects, newVariable, openMenu }}>
       <div
         onPointerMove={(e) => (mouse.current = { x: e.clientX, y: e.clientY })}
         className="canvas"
         onDragOver={(e) => {
-          if (e.dataTransfer.types.includes(DRAG_TYPE)) {
+          const types = e.dataTransfer.types
+          if (types.includes(DRAG_TYPE) || types.includes(VAR_DRAG) || types.includes(OBJ_DRAG)) {
             e.preventDefault()
             e.dataTransfer.dropEffect = 'copy'
           }
         }}
         onDrop={(e) => {
-          const t = e.dataTransfer.getData(DRAG_TYPE) as GNodeType
-          if (!t) return
-          e.preventDefault()
           const p = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })
-          add(t, { x: p.x - 90, y: p.y - 20 })
+          const at = { x: p.x - 110, y: p.y - 20 }
+          const t = e.dataTransfer.getData(DRAG_TYPE) as GNodeType
+          const v = e.dataTransfer.getData(VAR_DRAG)
+          const o = e.dataTransfer.getData(OBJ_DRAG)
+          if (!t && !v && !o) return
+          e.preventDefault()
+          if (t) add(t, at)
+          else if (v) add('getVar', at, { var: v })
+          else add('objectRef', at, { obj: o })
         }}
       >
         <ReactFlow
@@ -428,19 +584,21 @@ export function NodeCanvas({ objId, graph, values, setGraph, onReady, variables,
             const type = typeOf(st.fromHandle.nodeId)
             if (!type) return
             const side = st.fromHandle.type
-            const handleId = st.fromHandle.id ?? (side === 'source' ? NODE_SPECS[type].outputs[0] : NODE_SPECS[type].inputs[0])
-            openSearch(ev.clientX, ev.clientY, { nodeId: st.fromHandle.nodeId, handleId, side, flow: isFlowHandle(type, handleId, side) })
+            const spec = NODE_SPECS[type]
+            const handleId = st.fromHandle.id ?? (side === 'source' ? spec.outputs[0]?.id : spec.rows.find((r) => r.type)?.id) ?? ''
+            const flow = isFlowHandle(type, handleId, side)
+            openSearch(ev.clientX, ev.clientY, { nodeId: st.fromHandle.nodeId, handleId, side, flow, type: flow ? undefined : portType(type, handleId, side) ?? 'any' })
           }}
           defaultEdgeOptions={{ type: 'default' }}
           deleteKeyCode={['Delete', 'Backspace']}
-          minZoom={0.3}
+          minZoom={0.25}
           maxZoom={2}
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={24} size={1.2} color="#2c2d35" />
           {graph.nodes.length > 0 && (
             <Panel position="top-left" className="canvas-tools">
-              <button className="icon-btn" title="Fit all blocks in view" onClick={() => rf.fitView({ maxZoom: 1, padding: '12%', duration: 200 })}>
+              <button className="icon-btn" title="Fit all blocks in view" onClick={() => rf.fitView({ maxZoom: 1, minZoom: 0.4, padding: '12%', duration: 200 })}>
                 <Icon name="target" size={14} />
                 <span>Fit all</span>
               </button>

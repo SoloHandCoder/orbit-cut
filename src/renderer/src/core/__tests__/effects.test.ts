@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addBehavior, BEHAVIORS, evalGraph, type BehaviorKind } from '../graph'
+import { MOTION_TARGETS, waveValue, type MotionKind } from '../graph'
 import { applyTransition, TRANSITIONS, type TransitionKind, type TransitionSpec } from '../transitions'
 import { evaluateObject } from '../evaluate'
 import { newObject } from '../factory'
@@ -8,33 +8,31 @@ import { SHAPE_KINDS } from '../types'
 let n = 0
 const id = (p: string): string => `${p}${n++}`
 
-describe('motion presets', () => {
-  for (const k of Object.keys(BEHAVIORS) as BehaviorKind[]) {
+describe('waves', () => {
+  const p = (_k: string, d: number): number => d
+  for (const k of Object.keys(MOTION_TARGETS) as MotionKind[]) {
     it(`${k} moves over time and stays finite`, () => {
-      const g = addBehavior({ nodes: [], edges: [] }, k, id)
-      const samples = Array.from({ length: 60 }, (_, i) => evalGraph(g, i * 0.137))
-      const target = BEHAVIORS[k].outputs[0][1]
-      const vals = samples.map((s) => s[target] ?? 0)
+      const vals = Array.from({ length: 60 }, (_, i) => waveValue(k, p, i * 0.137, MOTION_TARGETS[k][0][0]))
       for (const v of vals) expect(Number.isFinite(v)).toBe(true)
       expect(Math.max(...vals) - Math.min(...vals)).toBeGreaterThan(0)
     })
   }
   it('flicker is deterministic so exports match the preview', () => {
-    const g = addBehavior({ nodes: [], edges: [] }, 'flicker', id)
-    expect(evalGraph(g, 3.21)).toEqual(evalGraph(g, 3.21))
+    expect(waveValue('flicker', p, 3.21)).toBe(waveValue('flicker', p, 3.21))
   })
   it('flicker only ever dims, never brightens', () => {
-    const g = addBehavior({ nodes: [], edges: [] }, 'flicker', id)
-    for (let t = 0; t < 10; t += 0.05) expect(evalGraph(g, t).opacity ?? 0).toBeLessThanOrEqual(0)
+    for (let t = 0; t < 10; t += 0.05) expect(waveValue('flicker', p, t)).toBeLessThanOrEqual(0)
   })
   it('bounce never goes below the rest position', () => {
-    const g = addBehavior({ nodes: [], edges: [] }, 'bounce', id)
-    for (let t = 0; t < 5; t += 0.05) expect(evalGraph(g, t).py ?? 0).toBeGreaterThanOrEqual(0)
+    for (let t = 0; t < 5; t += 0.05) expect(waveValue('bounce', p, t)).toBeGreaterThanOrEqual(0)
   })
   it('heartbeat repeats every beat', () => {
-    const g = addBehavior({ nodes: [], edges: [] }, 'heartbeat', id)
     const beat = 60 / 70
-    expect(evalGraph(g, 0.3).scale).toBeCloseTo(evalGraph(g, 0.3 + beat).scale!, 5)
+    expect(waveValue('heartbeat', p, 0.3)).toBeCloseTo(waveValue('heartbeat', p, 0.3 + beat), 5)
+  })
+  it('orbit starts at the start point', () => {
+    expect(waveValue('orbit', p, 0, 'x')).toBeCloseTo(0)
+    expect(waveValue('orbit', p, 0, 'z')).toBeCloseTo(0)
   })
 })
 

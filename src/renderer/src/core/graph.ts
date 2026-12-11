@@ -1,91 +1,291 @@
 import { mixColors } from './color'
-import type { GNode, GNodeType, NodeGraph, OutputTarget, Variable, VarType } from './types'
+import { ANIM_PROPS, PROP_LABELS, type GNode, type GNodeType, type NodeGraph, type Resolved, type VarType, type Vec3 } from './types'
 
-/** What a block is for. Decides its look, its palette group, and whether it has "do this next" wires. */
-export type NodeKind = 'event' | 'action' | 'logic' | 'variable' | 'motion' | 'math' | 'result'
+/** What a block is for. Decides its look and its palette group. */
+export type NodeKind = 'event' | 'action' | 'object' | 'logic' | 'variable' | 'motion' | 'math' | 'text'
+
+/** What a wire carries. `any` takes everything. */
+export type PortType = 'number' | 'bool' | 'color' | 'text' | 'vector' | 'object' | 'any'
+
+/**
+ * One row of a block. With `type` it is a value input: a wire, a variable or the inline field feeds it.
+ * With `field` it is a plain choice that can't be wired (a variable picker, a property, a mode…).
+ */
+export interface Row {
+  id: string
+  label: string
+  type?: PortType
+  field?: 'var' | 'prop' | 'select' | 'number' | 'text'
+  options?: [string, string][]
+  def?: number | string
+  unit?: string
+}
 
 export interface NodeSpec {
   label: string
   kind: NodeKind
-  /** Value inputs (left side). An input with a field of the same name uses the field when nothing is plugged in. */
-  inputs: string[]
-  /** Value outputs (right side). */
-  outputs: string[]
-  /** Editable fields with defaults. */
-  fields: Record<string, number | string>
   help: string
-  /** Has a "run" input for the do-this-next wire. */
+  rows: Row[]
+  outputs: { id: string; label: string; type: PortType }[]
+  /** Has a "run" arrow in: wired from an event or from the block before it. */
   flowIn?: boolean
-  /** Do-this-next outputs. */
-  flowOuts?: string[]
+  /** Arrows out: what to do next. */
+  flowOuts?: { id: string; label: string }[]
   /** Which variables the `var` field may pick. */
   varTypes?: VarType[]
+  /** Hidden from the palette and the search (old blocks that are converted on load). */
+  hidden?: boolean
 }
 
-const M = (label: string, inputs: string[], outputs: string[], fields: Record<string, number | string>, help: string): NodeSpec =>
-  ({ label, kind: 'motion', inputs, outputs, fields, help })
+const THEN = [{ id: 'then', label: 'Then' }]
+const OBJ: Row = { id: 'obj', label: 'Object', type: 'object', def: '' }
+const PER: Row = { id: 'per', label: 'How', field: 'select', options: [['once', 'All at once'], ['second', 'Per second']], def: 'once' }
+export const PROP_OPTIONS: [string, string][] = [['scale', 'Size (all axes)'], ...ANIM_PROPS.map((p): [string, string] => [p, PROP_LABELS[p]])]
+export const MOTIONS: [string, string][] = [
+  ['spin', 'Spin'], ['bob', 'Float up & down'], ['pulse', 'Pulse size'], ['wobble', 'Wobble'], ['orbit', 'Orbit in a circle'],
+  ['shake', 'Shake'], ['bounce', 'Bounce'], ['heartbeat', 'Heartbeat'], ['flicker', 'Flicker'], ['sway', 'Sway']
+]
+export type MotionKind = 'spin' | 'bob' | 'pulse' | 'wobble' | 'orbit' | 'shake' | 'bounce' | 'heartbeat' | 'flicker' | 'sway'
+
+const ev = (label: string, help: string, rows: Row[] = []): NodeSpec => ({ label, kind: 'event', help, rows, outputs: [], flowOuts: THEN })
+const act = (kind: NodeKind, label: string, help: string, rows: Row[], extra: Partial<NodeSpec> = {}): NodeSpec =>
+  ({ label, kind, help, rows, outputs: [], flowIn: true, flowOuts: THEN, ...extra })
+const val = (kind: NodeKind, label: string, help: string, rows: Row[], out: PortType, extra: Partial<NodeSpec> = {}): NodeSpec =>
+  ({ label, kind, help, rows, outputs: [{ id: 'out', label: '', type: out }], ...extra })
+const wave = (label: string, help: string, rows: Row[], outputs: NodeSpec['outputs'] = [{ id: 'out', label: '', type: 'number' }]): NodeSpec =>
+  ({ label, kind: 'motion', help, rows: [{ id: 't', label: 'Time', type: 'number' }, ...rows], outputs })
+const n = (id: string, label: string, def = 0, unit?: string): Row => ({ id, label, type: 'number', def, unit })
 
 export const NODE_SPECS: Record<GNodeType, NodeSpec> = {
-  // Motion: keep going all the time, on top of keyframes.
-  spin: M('Spin', ['t'], ['out'], { speed: 90 }, 'Keeps turning: speed degrees per second'),
-  bob: M('Float / Bob', ['t'], ['out'], { amp: 0.3, freq: 0.5 }, 'Gentle up-down'),
-  pulse: M('Pulse', ['t'], ['out'], { amount: 0.1, freq: 1 }, 'Breathing scale'),
-  wobble: M('Wobble', ['t'], ['out'], { amp: 8, freq: 1.5 }, 'Irregular shake'),
-  orbit: M('Orbit', ['t'], ['x', 'z'], { radius: 2, speed: 30 }, 'Circle around the start point (deg/s)'),
-  shake: M('Shake', ['t'], ['x', 'y'], { amount: 0.08, speed: 12 }, 'Jittery camera-shake movement'),
-  bounce: M('Bounce', ['t'], ['out'], { height: 0.6, freq: 1.2 }, 'Hops up and lands, over and over'),
-  heartbeat: M('Heartbeat', ['t'], ['out'], { amount: 0.15, bpm: 70 }, 'Double thump in size, at a beat'),
-  flicker: M('Flicker', ['t'], ['out'], { amount: 0.8, speed: 6 }, 'Blinks like a faulty neon sign'),
-  sway: M('Sway', ['t'], ['out'], { amp: 10, freq: 0.4 }, 'Slow side-to-side tilt (degrees)'),
+  // ---- Events: start a chain of actions.
+  onStart: ev('On start', 'Runs once, at 0s'),
+  everyFrame: ev('Every frame', 'Runs on every frame of the video'),
+  everySeconds: ev('Every few seconds', 'Runs again and again, this many seconds apart', [n('seconds', 'Every', 1, 's')]),
+  atTime: ev('At time', 'Runs once, when the video reaches this time', [n('time', 'At', 2, 's')]),
+  whenTrue: ev('When it becomes true', 'Runs each time the check switches from false to true', [{ id: 'cond', label: 'Check', type: 'bool' }]),
+  onMessage: ev('When I get a message', 'Runs when a Send message block sends this message', [{ id: 'message', label: 'Message', field: 'text', def: 'go' }]),
 
-  // Math
-  time: { label: 'Time', kind: 'math', inputs: [], outputs: ['t'], fields: {}, help: 'Current time in seconds' },
-  number: { label: 'Number', kind: 'math', inputs: [], outputs: ['out'], fields: { value: 1 }, help: 'A constant' },
-  add: { label: 'Add', kind: 'math', inputs: ['a', 'b'], outputs: ['out'], fields: {}, help: 'a + b' },
-  subtract: { label: 'Subtract', kind: 'math', inputs: ['a', 'b'], outputs: ['out'], fields: {}, help: 'a − b' },
-  multiply: { label: 'Multiply', kind: 'math', inputs: ['a', 'b'], outputs: ['out'], fields: {}, help: 'a × b' },
-  divide: { label: 'Divide', kind: 'math', inputs: ['a', 'b'], outputs: ['out'], fields: {}, help: 'a ÷ b (0 when b is 0)' },
-  sin: { label: 'Wave', kind: 'math', inputs: ['t'], outputs: ['out'], fields: { amp: 1, freq: 1 }, help: 'amp · sin(2π · freq · t)' },
-  random: { label: 'Random', kind: 'math', inputs: [], outputs: ['out'], fields: { min: 0, max: 1 }, help: 'A new random number each frame, the same in every export' },
-  color: { label: 'Color', kind: 'math', inputs: [], outputs: ['out'], fields: { color: '#ff5fa2' }, help: 'A fixed color' },
-  mixColor: { label: 'Mix colors', kind: 'math', inputs: ['a', 'b', 'amount'], outputs: ['out'], fields: { a: '#5ad7ff', b: '#ff5fa2', amount: 0.5 }, help: 'Blend between two colors (0 = first, 1 = second)' },
+  // ---- Flow
+  ifGate: act('logic', 'If', 'Goes one way when the check is true, the other when it is false',
+    [{ id: 'cond', label: 'Check', type: 'bool', def: 1 }], { flowOuts: [{ id: 'true', label: 'If true' }, { id: 'false', label: 'If false' }] }),
+  repeat: act('logic', 'Repeat', 'Runs the "Each time" arrow this many times, then carries on',
+    [n('times', 'Times', 3)], { flowOuts: [{ id: 'loop', label: 'Each time' }, { id: 'then', label: 'Then' }] }),
+  wait: act('logic', 'Wait', 'Waits, then carries on with the next block', [n('seconds', 'For', 1, 's')]),
+  broadcast: act('logic', 'Send message', 'Starts every "When I get a message" block with the same message', [{ id: 'message', label: 'Message', field: 'text', def: 'go' }]),
 
-  // Events: start a chain of actions.
-  onStart: { label: 'On start', kind: 'event', inputs: [], outputs: [], fields: {}, flowOuts: ['then'], help: 'Runs once, at 0s' },
-  everyFrame: { label: 'Every frame', kind: 'event', inputs: [], outputs: [], fields: {}, flowOuts: ['then'], help: 'Runs on every frame of the video' },
-  everySeconds: { label: 'Every few seconds', kind: 'event', inputs: [], outputs: [], fields: { seconds: 1 }, flowOuts: ['then'], help: 'Runs again and again, this many seconds apart' },
-  atTime: { label: 'At time', kind: 'event', inputs: [], outputs: [], fields: { time: 2 }, flowOuts: ['then'], help: 'Runs once, when the video reaches this time' },
-  whenTrue: { label: 'When it becomes true', kind: 'event', inputs: ['cond'], outputs: [], fields: {}, flowOuts: ['then'], help: 'Runs each time the plugged-in check switches from false to true' },
+  // ---- Variables
+  setVar: act('variable', 'Set variable', 'Gives a variable a new value', [{ id: 'var', label: 'Variable', field: 'var' }, { id: 'value', label: 'To', type: 'any', def: 0 }]),
+  changeVar: act('variable', 'Change variable by', 'Adds to a number or position (a minus number takes away), or adds to the end of a text',
+    [{ id: 'var', label: 'Variable', field: 'var' }, { id: 'by', label: 'By', type: 'any', def: 1 }], { varTypes: ['number', 'vector', 'text'] }),
+  toggleVar: act('variable', 'Flip true/false', 'Turns true into false and false into true', [{ id: 'var', label: 'Variable', field: 'var' }], { varTypes: ['bool'] }),
+  shiftColor: act('variable', 'Shift color', 'Turns a color variable around the color wheel, and lighter or darker',
+    [{ id: 'var', label: 'Variable', field: 'var' }, n('hue', 'Hue turn', 30, '°'), n('light', 'Lighter', 0, '%')], { varTypes: ['color'] }),
 
-  // Actions: run when a wire from an event or another action reaches them.
-  setVar: { label: 'Set variable', kind: 'action', inputs: ['value'], outputs: [], fields: { var: '', value: 0 }, flowIn: true, flowOuts: ['then'], varTypes: ['number', 'bool'], help: 'Sets a number or true/false variable' },
-  changeVar: { label: 'Change variable by', kind: 'action', inputs: ['by'], outputs: [], fields: { var: '', by: 1 }, flowIn: true, flowOuts: ['then'], varTypes: ['number'], help: 'Adds to a number variable (use a minus number to take away)' },
-  toggleVar: { label: 'Flip true/false', kind: 'action', inputs: [], outputs: [], fields: { var: '' }, flowIn: true, flowOuts: ['then'], varTypes: ['bool'], help: 'Turns true into false and false into true' },
-  setColorVar: { label: 'Set color variable', kind: 'action', inputs: ['color'], outputs: [], fields: { var: '', color: '#ff5fa2' }, flowIn: true, flowOuts: ['then'], varTypes: ['color'], help: 'Sets a color variable' },
-  shiftColor: { label: 'Shift color', kind: 'action', inputs: [], outputs: [], fields: { var: '', hue: 30, light: 0 }, flowIn: true, flowOuts: ['then'], varTypes: ['color'], help: 'Turns a color variable around the color wheel, and lighter or darker' },
-  setVisible: { label: 'Show / hide object', kind: 'action', inputs: [], outputs: [], fields: { obj: 'self', mode: 'hide' }, flowIn: true, flowOuts: ['then'], help: 'Turns an object on or off in the video' },
-  ifGate: { label: 'If', kind: 'logic', inputs: ['cond'], outputs: [], fields: {}, flowIn: true, flowOuts: ['true', 'false'], help: 'Goes one way when the check is true, the other when it is false' },
-  repeat: { label: 'Repeat', kind: 'logic', inputs: [], outputs: [], fields: { times: 3 }, flowIn: true, flowOuts: ['loop', 'then'], help: 'Runs the "each time" wire this many times, then carries on' },
+  // ---- Objects
+  setVisible: act('object', 'Show / hide', 'Turns an object on or off in the video',
+    [OBJ, { id: 'mode', label: 'Do', field: 'select', options: [['hide', 'Hide'], ['show', 'Show'], ['toggle', 'Switch']], def: 'hide' }]),
+  showIf: act('object', 'Show if', 'Shows the object when the check is true, hides it when false', [OBJ, { id: 'show', label: 'Show', type: 'bool', def: 1 }]),
+  setColor: act('object', 'Set color', 'Colors an object (tints pictures and text)', [OBJ, { id: 'color', label: 'Color', type: 'color', def: '#ff5fa2' }]),
+  setText: act('object', 'Set text', 'Changes what a text object says. Numbers and other values are written out', [OBJ, { id: 'text', label: 'Text', type: 'any', def: 'Hello' }]),
+  moveTo: act('object', 'Move to', 'Puts an object at a position', [OBJ, { id: 'to', label: 'Position', type: 'vector', def: '0,0,0' }]),
+  moveBy: act('object', 'Move by', 'Moves an object by an amount. Per second moves it smoothly when run every frame',
+    [OBJ, { id: 'by', label: 'By', type: 'vector', def: '0,0.5,0' }, PER]),
+  turnTo: act('object', 'Turn to', 'Sets an object\'s rotation, in degrees', [OBJ, { id: 'to', label: 'Rotation', type: 'vector', def: '0,0,0', unit: '°' }]),
+  turnBy: act('object', 'Turn by', 'Turns an object by some degrees. Per second turns it smoothly when run every frame',
+    [OBJ, { id: 'by', label: 'By', type: 'vector', def: '0,90,0', unit: '°' }, PER]),
+  setSize: act('object', 'Set size', 'Sets an object\'s size (1 = normal)', [OBJ, n('size', 'Size', 1)]),
+  changeSize: act('object', 'Change size by', 'Grows an object (a minus number shrinks it)', [OBJ, n('by', 'By', 0.1), PER]),
+  setProp: act('object', 'Set property', 'Sets any property, like opacity or field of view', [OBJ, { id: 'prop', label: 'Property', field: 'prop', def: 'opacity' }, n('value', 'To', 1)]),
+  changeProp: act('object', 'Change property by', 'Adds to any property', [OBJ, { id: 'prop', label: 'Property', field: 'prop', def: 'ry' }, n('by', 'By', 10), PER]),
+  offsetProp: act('object', 'Offset property', 'Adds a value on top of the keyframes, replacing the last offset. Run it every frame to follow a wave',
+    [OBJ, { id: 'prop', label: 'Property', field: 'prop', def: 'ry' }, n('value', 'By', 0)]),
+  startMotion: act('object', 'Start motion', 'Starts a motion that keeps going on its own: spin, float, pulse…',
+    [OBJ, { id: 'motion', label: 'Motion', field: 'select', options: MOTIONS, def: 'spin' }, n('amount', 'Amount', 1, '×'), n('speed', 'Speed', 1, '×')]),
+  stopMotion: act('object', 'Stop motions', 'Stops every motion started on an object', [OBJ]),
+  clone: act('object', 'Clone', 'Makes a copy of an object, in the same place. Wire Clone out to move or change the copy',
+    [OBJ], { outputs: [{ id: 'clone', label: 'Clone', type: 'object' }] }),
+  deleteClone: act('object', 'Delete clone', 'Removes a copy made by Clone (the original stays)', [OBJ]),
+  resetObject: act('object', 'Reset object', 'Undoes every change scripts made to an object, back to its keyframes', [OBJ]),
 
-  // Values and logic
-  getVar: { label: 'Variable', kind: 'variable', inputs: [], outputs: ['out'], fields: { var: '' }, help: 'The value a variable has right now' },
-  bool: { label: 'True / false', kind: 'logic', inputs: [], outputs: ['out'], fields: { on: 1 }, help: 'A fixed true or false' },
-  compare: { label: 'Compare', kind: 'logic', inputs: ['a', 'b'], outputs: ['out'], fields: { a: 0, op: '>', b: 0 }, help: 'True when the comparison holds' },
-  and: { label: 'And', kind: 'logic', inputs: ['a', 'b'], outputs: ['out'], fields: {}, help: 'True when both are true' },
-  or: { label: 'Or', kind: 'logic', inputs: ['a', 'b'], outputs: ['out'], fields: {}, help: 'True when either is true' },
-  not: { label: 'Not', kind: 'logic', inputs: ['in'], outputs: ['out'], fields: {}, help: 'Turns true into false and back' },
+  // ---- Values: variables and objects
+  getVar: val('variable', 'Variable', 'The value a variable has right now', [{ id: 'var', label: 'Variable', field: 'var' }], 'any'),
+  objectRef: val('object', 'Object', 'One of your objects, to wire into object inputs', [OBJ], 'object'),
+  lastClone: val('object', 'Last clone', 'The newest copy made by any Clone block', [], 'object'),
+  positionOf: { label: 'Position of', kind: 'object', help: 'Where an object is right now', rows: [OBJ],
+    outputs: [{ id: 'out', label: 'Position', type: 'vector' }, { id: 'x', label: 'X', type: 'number' }, { id: 'y', label: 'Y', type: 'number' }, { id: 'z', label: 'Z', type: 'number' }] },
+  rotationOf: val('object', 'Rotation of', 'An object\'s rotation right now, in degrees', [OBJ], 'vector'),
+  sizeOf: val('object', 'Size of', 'An object\'s size right now (1 = normal)', [OBJ], 'number'),
+  propertyOf: val('object', 'Property of', 'Any property of an object right now', [OBJ, { id: 'prop', label: 'Property', field: 'prop', def: 'opacity' }], 'number'),
+  colorOf: val('object', 'Color of', 'An object\'s color right now', [OBJ], 'color'),
+  textOf: val('text', 'Text of', 'What a text object says right now', [OBJ], 'text'),
+  isVisible: val('logic', 'Is showing', 'True while an object is shown', [OBJ], 'bool'),
+  distance: val('math', 'Distance', 'How far apart two positions are', [{ id: 'a', label: 'A', type: 'vector', def: '0,0,0' }, { id: 'b', label: 'B', type: 'vector', def: '0,0,0' }], 'number'),
 
-  // Results: what the script does to the object.
-  output: { label: 'Output', kind: 'result', inputs: ['value'], outputs: [], fields: { prop: 'ry' }, help: 'Adds the value onto a property' },
-  colorOut: { label: 'Set color', kind: 'result', inputs: ['color'], outputs: [], fields: {}, help: 'Colors this object with the plugged-in color' },
-  visibleOut: { label: 'Show when', kind: 'result', inputs: ['cond'], outputs: [], fields: {}, help: 'This object only shows while the check is true' }
+  // ---- Math
+  time: val('math', 'Time', 'The current time in seconds', [], 'number'),
+  frameTime: val('math', 'Frame length', 'Seconds per frame (1 ÷ frame rate)', [], 'number'),
+  number: val('math', 'Number', 'A fixed number', [{ id: 'value', label: 'Value', field: 'number', def: 1 }], 'number'),
+  add: val('math', 'Add', 'A + B (works on positions too)', [{ id: 'a', label: 'A', type: 'any', def: 0 }, { id: 'b', label: 'B', type: 'any', def: 0 }], 'any'),
+  subtract: val('math', 'Subtract', 'A − B', [{ id: 'a', label: 'A', type: 'any', def: 0 }, { id: 'b', label: 'B', type: 'any', def: 0 }], 'any'),
+  multiply: val('math', 'Multiply', 'A × B', [{ id: 'a', label: 'A', type: 'any', def: 1 }, { id: 'b', label: 'B', type: 'any', def: 1 }], 'any'),
+  divide: val('math', 'Divide', 'A ÷ B (0 when B is 0)', [{ id: 'a', label: 'A', type: 'any', def: 1 }, { id: 'b', label: 'B', type: 'any', def: 1 }], 'any'),
+  round: val('math', 'Round', 'To the nearest whole number, or to some decimals', [n('in', 'Value', 0), n('decimals', 'Decimals', 0)], 'number'),
+  abs: val('math', 'Without minus', 'The number without its minus sign', [n('in', 'Value', 0)], 'number'),
+  min: val('math', 'Smaller of', 'The smaller of two numbers', [n('a', 'A', 0), n('b', 'B', 0)], 'number'),
+  max: val('math', 'Bigger of', 'The bigger of two numbers', [n('a', 'A', 0), n('b', 'B', 0)], 'number'),
+  clamp: val('math', 'Keep between', 'Keeps a number between a lowest and a highest value', [n('in', 'Value', 0), n('lo', 'Lowest', 0), n('hi', 'Highest', 1)], 'number'),
+  random: val('math', 'Random', 'A new random number each frame, the same in every export', [n('min', 'From', 0), n('max', 'To', 1)], 'number'),
+  sin: wave('Wave', 'Goes smoothly up and down: size · sin(2π · speed · time)', [n('amp', 'Size', 1), n('freq', 'Speed', 1, '/s')]),
+  vector: val('math', 'Position (x, y, z)', 'Puts three numbers together into a position', [n('x', 'X', 0), n('y', 'Y', 0), n('z', 'Z', 0)], 'vector'),
+  splitVector: { label: 'Split position', kind: 'math', help: 'Takes a position apart into X, Y and Z', rows: [{ id: 'in', label: 'Position', type: 'vector', def: '0,0,0' }],
+    outputs: [{ id: 'x', label: 'X', type: 'number' }, { id: 'y', label: 'Y', type: 'number' }, { id: 'z', label: 'Z', type: 'number' }] },
+
+  // ---- Logic
+  bool: val('logic', 'True / false', 'A fixed true or false', [{ id: 'on', label: 'Value', type: 'bool', def: 1 }], 'bool'),
+  compare: val('logic', 'Compare', 'True when the comparison holds (texts can be compared with = and ≠)',
+    [{ id: 'a', label: 'A', type: 'any', def: 0 }, { id: 'op', label: 'Is', field: 'select', options: ['>', '<', '=', '≥', '≤', '≠'].map((o): [string, string] => [o, o]), def: '>' }, { id: 'b', label: 'B', type: 'any', def: 0 }], 'bool'),
+  and: val('logic', 'And', 'True when both are true', [{ id: 'a', label: 'A', type: 'bool', def: 1 }, { id: 'b', label: 'B', type: 'bool', def: 1 }], 'bool'),
+  or: val('logic', 'Or', 'True when either is true', [{ id: 'a', label: 'A', type: 'bool', def: 0 }, { id: 'b', label: 'B', type: 'bool', def: 0 }], 'bool'),
+  not: val('logic', 'Not', 'Turns true into false and back', [{ id: 'in', label: 'In', type: 'bool', def: 0 }], 'bool'),
+
+  // ---- Text and color
+  text: val('text', 'Text', 'A fixed text', [{ id: 'value', label: 'Text', type: 'text', def: 'Hello' }], 'text'),
+  join: val('text', 'Join', 'Puts two values together into one text, like "Score: " and a number', [{ id: 'a', label: 'A', type: 'any', def: 'Score: ' }, { id: 'b', label: 'B', type: 'any', def: '' }], 'text'),
+  color: val('math', 'Color', 'A fixed color', [{ id: 'color', label: 'Color', type: 'color', def: '#ff5fa2' }], 'color'),
+  mixColor: val('math', 'Mix colors', 'Blends two colors (0 = first, 1 = second)',
+    [{ id: 'a', label: 'A', type: 'color', def: '#5ad7ff' }, { id: 'b', label: 'B', type: 'color', def: '#ff5fa2' }, n('amount', 'Amount', 0.5)], 'color'),
+
+  // ---- Waves: numbers that move over time. Plug them into Offset property, run every frame.
+  spin: wave('Spin wave', 'Counts up steadily: speed degrees per second', [n('speed', 'Speed', 90, '°/s')]),
+  bob: wave('Float wave', 'Gentle up-down', [n('amp', 'Size', 0.3), n('freq', 'Speed', 0.5, '/s')]),
+  pulse: wave('Pulse wave', 'Breathing in and out', [n('amount', 'Amount', 0.1), n('freq', 'Speed', 1, '/s')]),
+  wobble: wave('Wobble wave', 'Irregular back and forth', [n('amp', 'Size', 8, '°'), n('freq', 'Speed', 1.5, '/s')]),
+  orbit: wave('Orbit wave', 'Goes round in a circle', [n('radius', 'Radius', 2), n('speed', 'Speed', 30, '°/s')], [{ id: 'x', label: 'X', type: 'number' }, { id: 'z', label: 'Z', type: 'number' }]),
+  shake: wave('Shake wave', 'Jittery, like a handheld camera', [n('amount', 'Amount', 0.08), n('speed', 'Speed', 12)], [{ id: 'x', label: 'X', type: 'number' }, { id: 'y', label: 'Y', type: 'number' }]),
+  bounce: wave('Bounce wave', 'Hops up and lands, over and over', [n('height', 'Height', 0.6), n('freq', 'Speed', 1.2, '/s')]),
+  heartbeat: wave('Heartbeat wave', 'A double thump at a beat', [n('amount', 'Amount', 0.15), n('bpm', 'Beats/min', 70)]),
+  flicker: wave('Flicker wave', 'Drops out now and then, like a faulty neon sign', [n('amount', 'Amount', 0.8), n('speed', 'Speed', 6)]),
+  sway: wave('Sway wave', 'Slow side-to-side', [n('amp', 'Size', 10, '°'), n('freq', 'Speed', 0.4, '/s')]),
+
+  // ---- Old blocks, converted when an old project is opened.
+  output: { label: 'Output', kind: 'object', help: '', rows: [{ id: 'value', label: 'Value', type: 'number' }], outputs: [], hidden: true },
+  colorOut: { label: 'Set color', kind: 'object', help: '', rows: [{ id: 'color', label: 'Color', type: 'color' }], outputs: [], hidden: true },
+  visibleOut: { label: 'Show when', kind: 'object', help: '', rows: [{ id: 'cond', label: 'Check', type: 'bool' }], outputs: [], hidden: true },
+  setColorVar: { label: 'Set color variable', kind: 'variable', help: '', rows: [{ id: 'color', label: 'Color', type: 'color' }], outputs: [], flowIn: true, flowOuts: THEN, hidden: true }
 }
+
+export const NODE_GROUPS: { title: string; types: GNodeType[] }[] = [
+  { title: 'Events', types: ['onStart', 'everyFrame', 'everySeconds', 'atTime', 'whenTrue', 'onMessage'] },
+  { title: 'Flow', types: ['wait', 'ifGate', 'repeat', 'broadcast'] },
+  { title: 'Move and change objects', types: ['moveTo', 'moveBy', 'turnTo', 'turnBy', 'setSize', 'changeSize', 'setVisible', 'showIf', 'setColor', 'setText', 'startMotion', 'stopMotion', 'setProp', 'changeProp', 'offsetProp', 'resetObject'] },
+  { title: 'Clones', types: ['clone', 'deleteClone', 'lastClone'] },
+  { title: 'Variables', types: ['getVar', 'setVar', 'changeVar', 'toggleVar', 'shiftColor'] },
+  { title: 'Objects', types: ['objectRef', 'positionOf', 'rotationOf', 'sizeOf', 'propertyOf', 'colorOf', 'textOf', 'isVisible'] },
+  { title: 'Logic', types: ['compare', 'and', 'or', 'not', 'bool'] },
+  { title: 'Math', types: ['number', 'add', 'subtract', 'multiply', 'divide', 'round', 'abs', 'min', 'max', 'clamp', 'random', 'time', 'frameTime', 'distance', 'vector', 'splitVector'] },
+  { title: 'Text and color', types: ['text', 'join', 'color', 'mixColor'] },
+  { title: 'Waves', types: ['sin', 'spin', 'bob', 'pulse', 'wobble', 'orbit', 'shake', 'bounce', 'heartbeat', 'flicker', 'sway'] }
+]
 
 export const isFlowHandle = (type: GNodeType, handle: string | null | undefined, side: 'source' | 'target'): boolean => {
   const spec = NODE_SPECS[type]
   if (!spec) return false
-  return side === 'source' ? !!spec.flowOuts?.includes(String(handle)) : !!spec.flowIn && handle === 'run'
+  return side === 'source' ? !!spec.flowOuts?.some((f) => f.id === handle) : !!spec.flowIn && handle === 'run'
 }
+
+/** The value type of a block's input or output handle. */
+export function portType(type: GNodeType, handle: string | null | undefined, side: 'source' | 'target'): PortType | null {
+  const spec = NODE_SPECS[type]
+  if (!spec) return null
+  if (side === 'source') return spec.outputs.find((o) => o.id === handle)?.type ?? null
+  return spec.rows.find((r) => r.id === handle && r.type)?.type ?? null
+}
+
+/** Whether a wire may carry a value of type `from` into an input of type `to`. */
+export function typesFit(from: PortType, to: PortType): boolean {
+  if (from === to || from === 'any' || to === 'any') return true
+  if ((from === 'number' && to === 'bool') || (from === 'bool' && to === 'number')) return true
+  // Anything can be written out as text; a number can be a position (x = y = z).
+  if (to === 'text') return true
+  if (from === 'number' && to === 'vector') return true
+  return false
+}
+
+/** Which variable types fit an input of type `to`. */
+export const varFits = (v: VarType, to: PortType): boolean => typesFit(v === 'bool' ? 'bool' : v, to)
+
+/** A block's starting data. */
+export function defaultData(type: GNodeType): Record<string, number | string> {
+  const d: Record<string, number | string> = {}
+  for (const r of NODE_SPECS[type].rows) {
+    if (r.def !== undefined) d[r.id] = r.def
+    else if (r.field === 'var') d[r.id] = ''
+    else if (r.field === 'prop') d[r.id] = 'ry'
+  }
+  return d
+}
+
+// ---- Values
+
+/** A block value: a number (true/false are 1/0), a text or #rrggbb color, an [x, y, z] position, or an object ("@id"). */
+export type Val = number | string | Vec3
+
+const fmt = (x: number): string => (Number.isInteger(x) ? String(x) : String(Math.round(x * 100) / 100))
+export const isVec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3
+export const objVal = (id: string): string => (id ? `@${id}` : '')
+export const toObj = (v: Val | undefined): string => (typeof v === 'string' && v.startsWith('@') ? v.slice(1) : '')
+export const toNum = (v: Val | undefined, d = 0): number => {
+  if (typeof v === 'number') return isFinite(v) ? v : d
+  if (isVec(v)) return v[0]
+  if (typeof v === 'string' && v.trim() !== '' && !v.startsWith('@') && !v.startsWith('#')) {
+    const x = Number(v)
+    return isFinite(x) ? x : d
+  }
+  return d
+}
+export const truthy = (v: Val | undefined): boolean =>
+  typeof v === 'number' ? v !== 0 && isFinite(v) : isVec(v) ? v.some((x) => x !== 0) : !!v
+export const toColor = (v: Val | undefined, d = '#ffffff'): string => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : d)
+export function toVec(v: Val | undefined, d: Vec3 = [0, 0, 0]): Vec3 {
+  if (isVec(v)) return [toNum(v[0]), toNum(v[1]), toNum(v[2])]
+  if (typeof v === 'number') return isFinite(v) ? [v, v, v] : d
+  if (typeof v === 'string') {
+    const parts = v.split(',').map((x) => Number(x.trim()))
+    if (parts.length === 3 && parts.every((x) => isFinite(x))) return parts as Vec3
+  }
+  return d
+}
+export const vecField = (v: Vec3): string => v.map(fmt).join(',')
+export function toText(v: Val | undefined, name: (id: string) => string = (id) => id): string {
+  if (v === undefined) return ''
+  if (typeof v === 'number') return fmt(v)
+  if (isVec(v)) return v.map(fmt).join(', ')
+  if (v.startsWith('@')) return name(v.slice(1))
+  return v
+}
+/** Turns any value into the kind a variable or input holds. */
+export function coerce(v: Val | undefined, type: VarType | PortType): Val {
+  switch (type) {
+    case 'number': return toNum(v)
+    case 'bool': return truthy(v) ? 1 : 0
+    case 'color': return toColor(v)
+    case 'text': return toText(v)
+    case 'vector': return toVec(v)
+    case 'object': return toObj(v) ? `@${toObj(v)}` : ''
+    default: return v ?? 0
+  }
+}
+
+/** Element-wise math that also works on positions (a number is used for x, y and z). */
+function arith(a: Val, b: Val, f: (x: number, y: number) => number): Val {
+  if (isVec(a) || isVec(b)) {
+    const A = toVec(a), B = toVec(b)
+    return [f(A[0], B[0]), f(A[1], B[1]), f(A[2], B[2])]
+  }
+  return f(toNum(a), toNum(b))
+}
+
+// ---- Waves
 
 /** Smooth pseudo-random value in -1..1 that changes continuously with x (sum of incommensurate sines). */
 const smoothNoise = (x: number, seed: number): number =>
@@ -96,32 +296,64 @@ export const hash01 = (n: number): number => {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453
   return s - Math.floor(s)
 }
-const strHash = (s: string): number => {
+export const strHash = (s: string): number => {
   let h = 0
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
   return h
 }
 
-const num = (v: unknown, d: number): number => (typeof v === 'number' && isFinite(v) ? v : d)
-
-/** A block value: a number (true/false are 1/0) or a #rrggbb color. */
-export type Val = number | string
-export const toNum = (v: Val | undefined, d = 0): number => (typeof v === 'number' && isFinite(v) ? v : d)
-export const truthy = (v: Val | undefined): boolean => (typeof v === 'number' ? v !== 0 && isFinite(v) : !!v)
-export const toColor = (v: Val | undefined, d = '#ffffff'): string => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : d)
-
-/** What scripts have changed so far: variables, and objects shown or hidden. */
-export interface SimState {
-  vars: Record<string, Val>
-  visible: Record<string, boolean>
-  /** Last result of each "When it becomes true" check. */
-  cond: Record<string, boolean>
+/** A wave block's value at time x, from its settings. */
+export function waveValue(type: MotionKind | 'sin', p: (k: string, d: number) => number, x: number, handle = 'out'): number {
+  switch (type) {
+    case 'sin': return p('amp', 1) * Math.sin(2 * Math.PI * p('freq', 1) * x)
+    case 'spin': return p('speed', 90) * x
+    case 'bob': return p('amp', 0.3) * Math.sin(2 * Math.PI * p('freq', 0.5) * x)
+    case 'pulse': return p('amount', 0.1) * Math.sin(2 * Math.PI * p('freq', 1) * x)
+    case 'wobble': {
+      const f = p('freq', 1.5)
+      return (p('amp', 8) * (Math.sin(2 * Math.PI * f * x) + 0.5 * Math.sin(2 * Math.PI * 2.3 * f * x + 1.3))) / 1.5
+    }
+    case 'shake': return p('amount', 0.08) * smoothNoise(x * p('speed', 12), handle === 'y' ? 4.2 : 0)
+    case 'bounce': return p('height', 0.6) * Math.abs(Math.sin(Math.PI * p('freq', 1.2) * x))
+    case 'heartbeat': {
+      // Two quick bumps at the start of each beat, then rest.
+      const beat = 60 / Math.max(1, p('bpm', 70))
+      const ph = (((x % beat) + beat) % beat) / beat
+      const bump = (c: number, w: number): number => Math.exp(-(((ph - c) / w) ** 2))
+      return p('amount', 0.15) * (bump(0.08, 0.05) + 0.6 * bump(0.28, 0.06))
+    }
+    case 'flicker': return hash01(Math.floor(x * p('speed', 6))) < 0.22 ? -p('amount', 0.8) : 0
+    case 'sway': return p('amp', 10) * Math.sin(2 * Math.PI * p('freq', 0.4) * x)
+    case 'orbit': {
+      const a = (p('speed', 30) * x * Math.PI) / 180, r = p('radius', 2)
+      return handle === 'z' ? r * Math.cos(a) - r : r * Math.sin(a)
+    }
+  }
 }
 
-export interface EvalCtx { state?: SimState; fps?: number }
+/** Which properties each motion moves, and through which wave output. */
+export const MOTION_TARGETS: Record<MotionKind, [string, 'scale' | (typeof ANIM_PROPS)[number]][]> = {
+  spin: [['out', 'ry']], bob: [['out', 'py']], pulse: [['out', 'scale']], wobble: [['out', 'rz']],
+  orbit: [['x', 'px'], ['z', 'pz']], shake: [['x', 'px'], ['y', 'py']], bounce: [['out', 'py']],
+  heartbeat: [['out', 'scale']], flicker: [['out', 'opacity']], sway: [['out', 'rz']]
+}
+
+// ---- Evaluating values
+
+/** What a value block can ask about the scene while scripts run. */
+export interface World {
+  vars: Record<string, Val>
+  /** An object or clone as it is right now (keyframes plus everything scripts did), or null. */
+  resolve: (id: string) => Resolved | null
+  name: (id: string) => string
+  /** Base color and text of an object, for Color of / Text of when no script changed them. */
+  lastClone: string
+  /** The clone each Clone block made most recently. */
+  made: Record<string, string>
+}
 
 interface Index { into: Map<string, { source: string; sourceHandle?: string | null }>; byId: Map<string, GNode> }
-const indexCache = new WeakMap<NodeGraph, Index>()
+const indexCache = new WeakMap<object, Index>()
 /** Looks up which wire feeds each input; built once per graph. */
 export function graphIndex(graph: NodeGraph): Index {
   let ix = indexCache.get(graph)
@@ -130,9 +362,8 @@ export function graphIndex(graph: NodeGraph): Index {
   const into = new Map<string, { source: string; sourceHandle?: string | null }>()
   for (const e of graph.edges) {
     const tgt = byId.get(e.target)
-    if (!tgt) continue
-    const h = e.targetHandle ?? NODE_SPECS[tgt.type]?.inputs[0] ?? 'value'
-    if (h === 'run') continue
+    if (!tgt || e.targetHandle === 'run') continue
+    const h = e.targetHandle ?? NODE_SPECS[tgt.type]?.rows.find((r) => r.type)?.id ?? 'value'
     into.set(`${e.target}:${h}`, e)
   }
   ix = { into, byId }
@@ -140,30 +371,43 @@ export function graphIndex(graph: NodeGraph): Index {
   return ix
 }
 
-/** Reads block values at time t. Cycles and dangling wires give nothing and never hang. */
-export function makeEvaluator(graph: NodeGraph, t: number, ctx: EvalCtx = {}): {
-  input: (node: GNode, handle: string) => Val | undefined
+export interface Evaluator {
+  /** An input's value: its wire, else its variable, else its field. */
+  arg: (node: GNode, row: string) => Val
+  /** A value block's output. */
   value: (node: GNode, handle: string) => Val
   memo: Map<string, Val>
-} {
+}
+
+/** Reads block values at time t. Cycles and dangling wires give nothing and never hang. */
+export function makeEvaluator(graph: NodeGraph, t: number, world: World | null, fps = 30): Evaluator {
   const { into, byId } = graphIndex(graph)
   const memo = new Map<string, Val>()
   const visiting = new Set<string>()
-  const tick = Math.floor(t * (ctx.fps ?? 30) + 1e-6)
+  const tick = Math.floor(t * fps + 1e-6)
 
-  const input = (node: GNode, handle: string): Val | undefined => {
-    const e = into.get(`${node.id}:${handle}`)
-    if (!e) return undefined
-    const src = byId.get(e.source)
-    if (!src) return undefined
-    return value(src, e.sourceHandle ?? NODE_SPECS[src.type]?.outputs[0] ?? 'out')
+  const arg = (node: GNode, id: string): Val => {
+    const row = NODE_SPECS[node.type]?.rows.find((r) => r.id === id)
+    const type = row?.type ?? 'any'
+    const e = into.get(`${node.id}:${id}`)
+    if (e) {
+      const src = byId.get(e.source)
+      if (src) return value(src, e.sourceHandle ?? NODE_SPECS[src.type]?.outputs[0]?.id ?? 'out')
+    }
+    const bound = node.data[`$${id}`]
+    if (bound && world && String(bound) in world.vars) return world.vars[String(bound)]
+    const raw = node.data[id] ?? row?.def
+    if (type === 'object') return objVal(String(raw ?? ''))
+    if (type === 'vector') return toVec(raw as Val)
+    if (type === 'bool') return truthy(raw as Val) ? 1 : 0
+    if (type === 'number') return toNum(raw as Val, toNum(row?.def as Val))
+    return raw ?? 0
   }
-  /** Plugged-in value, else the block's own field of the same name. */
-  const arg = (node: GNode, h: string, d: number): number => {
-    const v = input(node, h)
-    return v !== undefined ? toNum(v, d) : num(node.data[h], d)
+  const num = (node: GNode, id: string): number => toNum(arg(node, id))
+  const resolved = (node: GNode): Resolved | null => {
+    const id = toObj(arg(node, 'obj'))
+    return id && world ? world.resolve(id) : null
   }
-  const colorArg = (node: GNode, h: string, d: string): string => toColor(input(node, h) ?? node.data[h], d)
 
   const value = (node: GNode, handle: string): Val => {
     const key = `${node.id}:${handle}`
@@ -172,75 +416,85 @@ export function makeEvaluator(graph: NodeGraph, t: number, ctx: EvalCtx = {}): {
     if (visiting.has(node.id)) return 0
     visiting.add(node.id)
     const d = node.data
-    const tt = (): number => toNum(input(node, 't'), t)
     let v: Val = 0
     switch (node.type) {
       case 'time': v = t; break
-      case 'number': v = num(d.value, 0); break
-      case 'add': v = toNum(input(node, 'a')) + toNum(input(node, 'b')); break
-      case 'subtract': v = toNum(input(node, 'a')) - toNum(input(node, 'b')); break
-      case 'multiply': v = toNum(input(node, 'a'), 1) * toNum(input(node, 'b'), 1); break
-      case 'divide': {
-        const b = toNum(input(node, 'b'), 1)
-        v = b === 0 ? 0 : toNum(input(node, 'a')) / b
+      case 'frameTime': v = 1 / fps; break
+      case 'number': v = toNum(d.value as Val, 1); break
+      case 'add': v = arith(arg(node, 'a'), arg(node, 'b'), (a, b) => a + b); break
+      case 'subtract': v = arith(arg(node, 'a'), arg(node, 'b'), (a, b) => a - b); break
+      case 'multiply': v = arith(arg(node, 'a'), arg(node, 'b'), (a, b) => a * b); break
+      case 'divide': v = arith(arg(node, 'a'), arg(node, 'b'), (a, b) => (b === 0 ? 0 : a / b)); break
+      case 'round': {
+        const k = 10 ** Math.max(0, Math.min(6, Math.round(num(node, 'decimals'))))
+        v = Math.round(num(node, 'in') * k) / k
+        break
+      }
+      case 'abs': v = Math.abs(num(node, 'in')); break
+      case 'min': v = Math.min(num(node, 'a'), num(node, 'b')); break
+      case 'max': v = Math.max(num(node, 'a'), num(node, 'b')); break
+      case 'clamp': {
+        const lo = num(node, 'lo'), hi = num(node, 'hi')
+        v = Math.min(Math.max(num(node, 'in'), Math.min(lo, hi)), Math.max(lo, hi))
         break
       }
       case 'random': {
-        const lo = num(d.min, 0), hi = num(d.max, 1)
+        const lo = num(node, 'min'), hi = num(node, 'max')
         v = lo + (hi - lo) * hash01(tick * 0.618 + (strHash(node.id) % 9973))
         break
       }
-      case 'color': v = toColor(d.color, '#ffffff'); break
-      case 'mixColor': v = mixColors(colorArg(node, 'a', '#ffffff'), colorArg(node, 'b', '#000000'), arg(node, 'amount', 0.5)); break
-      case 'getVar': {
-        const id = String(d.var ?? '')
-        v = ctx.state?.vars[id] ?? 0
+      case 'vector': v = [num(node, 'x'), num(node, 'y'), num(node, 'z')]; break
+      case 'splitVector': v = toVec(arg(node, 'in'))[handle === 'y' ? 1 : handle === 'z' ? 2 : 0]; break
+      case 'distance': {
+        const a = toVec(arg(node, 'a')), b = toVec(arg(node, 'b'))
+        v = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
         break
       }
-      case 'bool': v = num(d.on, 1) ? 1 : 0; break
+      case 'color': v = toColor(arg(node, 'color'), '#ffffff'); break
+      case 'mixColor': v = mixColors(toColor(arg(node, 'a')), toColor(arg(node, 'b'), '#000000'), num(node, 'amount')); break
+      case 'text': v = toText(arg(node, 'value'), world?.name); break
+      case 'join': v = toText(arg(node, 'a'), world?.name) + toText(arg(node, 'b'), world?.name); break
+      case 'getVar': v = world?.vars[String(d.var ?? '')] ?? 0; break
+      case 'objectRef': v = arg(node, 'obj'); break
+      case 'lastClone': v = objVal(world?.lastClone ?? ''); break
+      case 'positionOf': {
+        const r = resolved(node)
+        const p: Vec3 = r ? [r.px, r.py, r.pz] : [0, 0, 0]
+        v = handle === 'x' ? p[0] : handle === 'y' ? p[1] : handle === 'z' ? p[2] : p
+        break
+      }
+      case 'rotationOf': { const r = resolved(node); v = r ? [r.rx, r.ry, r.rz] : [0, 0, 0]; break }
+      case 'sizeOf': { const r = resolved(node); v = r ? (r.sx + r.sy + r.sz) / 3 : 0; break }
+      case 'propertyOf': {
+        const r = resolved(node), p = String(d.prop ?? 'opacity')
+        v = !r ? 0 : p === 'scale' ? (r.sx + r.sy + r.sz) / 3 : (r as unknown as Record<string, number>)[p] ?? 0
+        break
+      }
+      case 'colorOf': v = resolved(node)?.color ?? '#ffffff'; break
+      case 'textOf': v = resolved(node)?.text ?? ''; break
+      case 'isVisible': v = resolved(node)?.visible ? 1 : 0; break
+      case 'bool': v = truthy(arg(node, 'on')) ? 1 : 0; break
       case 'compare': {
-        const a = arg(node, 'a', 0), b = arg(node, 'b', 0)
+        const A = arg(node, 'a'), B = arg(node, 'b')
         const op = String(d.op ?? '>')
-        const r = op === '<' ? a < b : op === '=' ? Math.abs(a - b) < 1e-9 : op === '≥' ? a >= b : op === '≤' ? a <= b : op === '≠' ? Math.abs(a - b) >= 1e-9 : a > b
+        const numeric = typeof A === 'number' || typeof B === 'number' || isVec(A) || isVec(B)
+        let r: boolean
+        if (!numeric && (op === '=' || op === '≠')) r = (toText(A) === toText(B)) === (op === '=')
+        else {
+          const a = toNum(A), b = toNum(B)
+          r = op === '<' ? a < b : op === '=' ? Math.abs(a - b) < 1e-9 : op === '≥' ? a >= b : op === '≤' ? a <= b : op === '≠' ? Math.abs(a - b) >= 1e-9 : a > b
+        }
         v = r ? 1 : 0
         break
       }
-      case 'and': v = truthy(input(node, 'a')) && truthy(input(node, 'b')) ? 1 : 0; break
-      case 'or': v = truthy(input(node, 'a')) || truthy(input(node, 'b')) ? 1 : 0; break
-      case 'not': v = truthy(input(node, 'in')) ? 0 : 1; break
-      case 'sin': v = num(d.amp, 1) * Math.sin(2 * Math.PI * num(d.freq, 1) * tt()); break
-      case 'spin': v = num(d.speed, 90) * tt(); break
-      case 'bob': v = num(d.amp, 0.3) * Math.sin(2 * Math.PI * num(d.freq, 0.5) * tt()); break
-      case 'pulse': v = num(d.amount, 0.1) * Math.sin(2 * Math.PI * num(d.freq, 1) * tt()); break
-      case 'wobble': {
-        const f = num(d.freq, 1.5), x = tt()
-        v = (num(d.amp, 8) * (Math.sin(2 * Math.PI * f * x) + 0.5 * Math.sin(2 * Math.PI * 2.3 * f * x + 1.3))) / 1.5
-        break
-      }
-      case 'shake': {
-        const x = tt() * num(d.speed, 12)
-        v = num(d.amount, 0.08) * smoothNoise(x, handle === 'y' ? 4.2 : 0)
-        break
-      }
-      case 'bounce': v = num(d.height, 0.6) * Math.abs(Math.sin(Math.PI * num(d.freq, 1.2) * tt())); break
-      case 'heartbeat': {
-        // Two quick bumps at the start of each beat, then rest.
-        const beat = 60 / Math.max(1, num(d.bpm, 70))
-        const ph = (((tt() % beat) + beat) % beat) / beat
-        const bump = (c: number, w: number): number => Math.exp(-(((ph - c) / w) ** 2))
-        v = num(d.amount, 0.15) * (bump(0.08, 0.05) + 0.6 * bump(0.28, 0.06))
-        break
-      }
-      case 'flicker': {
-        // Mostly on, with short random drop-outs: 0 when lit, -amount when off.
-        const step = Math.floor(tt() * num(d.speed, 6))
-        v = hash01(step) < 0.22 ? -num(d.amount, 0.8) : 0
-        break
-      }
-      case 'sway': v = num(d.amp, 10) * Math.sin(2 * Math.PI * num(d.freq, 0.4) * tt()); break
-      case 'orbit': {
-        const a = (num(d.speed, 30) * tt() * Math.PI) / 180, r = num(d.radius, 2)
-        v = handle === 'z' ? r * Math.cos(a) - r : r * Math.sin(a)
+      case 'and': v = truthy(arg(node, 'a')) && truthy(arg(node, 'b')) ? 1 : 0; break
+      case 'or': v = truthy(arg(node, 'a')) || truthy(arg(node, 'b')) ? 1 : 0; break
+      case 'not': v = truthy(arg(node, 'in')) ? 0 : 1; break
+      case 'clone': v = objVal(world?.made[node.id] ?? ''); break
+      case 'sin': case 'spin': case 'bob': case 'pulse': case 'wobble': case 'orbit':
+      case 'shake': case 'bounce': case 'heartbeat': case 'flicker': case 'sway': {
+        const x = into.has(`${node.id}:t`) ? num(node, 't') : t
+        v = waveValue(node.type, (k, dd) => toNum(arg(node, k), dd), x, handle)
         break
       }
       default: v = 0
@@ -250,95 +504,29 @@ export function makeEvaluator(graph: NodeGraph, t: number, ctx: EvalCtx = {}): {
     memo.set(key, v)
     return v
   }
-  return { input, value, memo }
+  return { arg, value, memo }
 }
 
-export interface GraphResult {
-  offsets: Partial<Record<OutputTarget, number>>
-  /** Every block's current value, keyed `nodeId:handle`, for live display. */
-  values: Record<string, Val>
-  /** Set by a "Set color" block. */
-  color?: string
-  /** False when a "Show when" block's check is false. */
-  visible?: boolean
-}
-
-/** Evaluates a graph at time t: additive offsets per property, plus color and visibility from result blocks. */
-export function evalGraph(graph: NodeGraph | undefined, t: number, ctx?: EvalCtx): Partial<Record<OutputTarget, number>> {
-  return evalGraphDetailed(graph, t, ctx).offsets
-}
-
-export function evalGraphDetailed(graph: NodeGraph | undefined, t: number, ctx: EvalCtx = {}): GraphResult {
-  const res: GraphResult = { offsets: {}, values: {} }
-  if (!graph || graph.nodes.length === 0 || graph.disabled) return res
-  const { input, value, memo } = makeEvaluator(graph, t, ctx)
-  for (const n of graph.nodes) {
-    if (n.type === 'output') {
-      const prop = String(n.data.prop ?? 'ry') as OutputTarget
-      const v = input(n, 'value')
-      if (v === undefined) continue
-      const x = toNum(v)
-      res.offsets[prop] = (res.offsets[prop] ?? 0) + x
-      memo.set(`${n.id}:value`, x)
-    } else if (n.type === 'colorOut') {
-      const v = input(n, 'color')
-      if (v === undefined) continue
-      res.color = toColor(v, '#ffffff')
-      memo.set(`${n.id}:color`, res.color)
-    } else if (n.type === 'visibleOut') {
-      const v = input(n, 'cond')
-      if (v === undefined) continue
-      const on = truthy(v)
-      res.visible = (res.visible ?? true) && on
-      memo.set(`${n.id}:cond`, on ? 1 : 0)
+/** Every value block's current value, keyed `nodeId:handle`, for live display in the scripting window. */
+export function liveValues(graph: NodeGraph, t: number, world: World | null, fps = 30): Record<string, Val> {
+  const { value, arg, memo } = makeEvaluator(graph, t, world, fps)
+  for (const node of graph.nodes) {
+    const spec = NODE_SPECS[node.type]
+    if (!spec) continue
+    if (spec.flowIn || spec.flowOuts) {
+      // Actions: show what their inputs read right now.
+      for (const r of spec.rows) if (r.type) memo.set(`${node.id}:in:${r.id}`, arg(node, r.id))
+      if (node.type === 'clone') value(node, 'clone')
+      continue
     }
+    for (const o of spec.outputs) value(node, o.id)
   }
-  for (const n of graph.nodes) {
-    for (const h of NODE_SPECS[n.type]?.outputs ?? []) if (!memo.has(`${n.id}:${h}`)) value(n, h)
-  }
-  res.values = Object.fromEntries(memo)
-  return res
+  return Object.fromEntries(memo)
 }
 
-/** Ready-made behaviors: a motion node wired to output node(s). */
-export const NODE_GROUPS: { title: string; types: GNodeType[] }[] = [
-  { title: 'Events', types: ['onStart', 'everyFrame', 'everySeconds', 'atTime', 'whenTrue'] },
-  { title: 'Actions', types: ['setVar', 'changeVar', 'toggleVar', 'setColorVar', 'shiftColor', 'setVisible'] },
-  { title: 'Logic', types: ['ifGate', 'repeat', 'compare', 'and', 'or', 'not', 'bool'] },
-  { title: 'Variables', types: ['getVar'] },
-  { title: 'Motion', types: ['spin', 'bob', 'pulse', 'wobble', 'orbit', 'shake', 'bounce', 'heartbeat', 'flicker', 'sway'] },
-  { title: 'Math', types: ['time', 'number', 'add', 'subtract', 'multiply', 'divide', 'sin', 'random', 'color', 'mixColor'] },
-  { title: 'Result', types: ['output', 'colorOut', 'visibleOut'] }
-]
+// ---- Placing blocks
 
-export type BehaviorKind = 'spin' | 'bob' | 'pulse' | 'wobble' | 'orbit' | 'shake' | 'bounce' | 'heartbeat' | 'flicker' | 'sway'
-export const BEHAVIORS: Record<BehaviorKind, { label: string; outputs: [string, OutputTarget][] }> = {
-  spin: { label: 'Spin forever', outputs: [['out', 'ry']] },
-  bob: { label: 'Float up & down', outputs: [['out', 'py']] },
-  pulse: { label: 'Pulse size', outputs: [['out', 'scale']] },
-  wobble: { label: 'Wobble', outputs: [['out', 'rz']] },
-  orbit: { label: 'Orbit in a circle', outputs: [['x', 'px'], ['z', 'pz']] },
-  shake: { label: 'Shake', outputs: [['x', 'px'], ['y', 'py']] },
-  bounce: { label: 'Bounce', outputs: [['out', 'py']] },
-  heartbeat: { label: 'Heartbeat', outputs: [['out', 'scale']] },
-  flicker: { label: 'Flicker', outputs: [['out', 'opacity']] },
-  sway: { label: 'Sway', outputs: [['out', 'rz']] }
-}
-
-export function addBehavior(graph: NodeGraph, kind: BehaviorKind, mkId: (p: string) => string): NodeGraph {
-  const y = graph.nodes.reduce((m, n) => Math.max(m, n.position.y), -200) + 200
-  const motion: GNode = { id: mkId('n'), type: kind, position: { x: 0, y }, data: { ...NODE_SPECS[kind].fields } }
-  const nodes = [...graph.nodes, motion]
-  const edges = [...graph.edges]
-  BEHAVIORS[kind].outputs.forEach(([handle, prop], i) => {
-    const o: GNode = { id: mkId('n'), type: 'output', position: { x: 300, y: y + i * 130 }, data: { prop } }
-    nodes.push(o)
-    edges.push({ id: mkId('e'), source: motion.id, sourceHandle: handle, target: o.id, targetHandle: 'value' })
-  })
-  return { nodes, edges }
-}
-
-const NODE_W = 270, NODE_H = 190
+export const NODE_W = 270, NODE_H = 190
 
 /** Nearest spot to `p` (searching outward on a grid) where a new block won't cover an existing one. */
 export function freeSpot(graph: NodeGraph, p: { x: number; y: number }): { x: number; y: number } {
@@ -357,95 +545,22 @@ export function freeSpot(graph: NodeGraph, p: { x: number; y: number }): { x: nu
   return { x: p.x, y: p.y + graph.nodes.length * 30 }
 }
 
-/** Ready-made scripts that use events and variables. Each makes its own variables, named after the object. */
-export type RecipeKind = 'colorCycle' | 'blink' | 'appearAt' | 'countUp' | 'switchEvery'
-export const RECIPES: Record<RecipeKind, { label: string; help: string }> = {
-  colorCycle: { label: 'Change color every second', help: 'A color variable that turns around the color wheel each second' },
-  blink: { label: 'Blink on and off', help: 'Hides and shows the object every half second' },
-  appearAt: { label: 'Appear at 2s', help: 'Hidden at the start, shows up at 2 seconds' },
-  countUp: { label: 'Count up and grow', help: 'Adds 1 to a counter every second and grows with it, until it reaches 5' },
-  switchEvery: { label: 'Switch on and off', help: 'A true/false variable that flips every 2 seconds and only shows the object while it is true' }
+/** Ids of the objects a script works on (fields set to an object). */
+/** The ids of the objects a script's blocks pick in their object fields. */
+export function objectsUsed(graph: NodeGraph): Set<string> {
+  const out = new Set<string>()
+  for (const n of graph.nodes) {
+    for (const id of objectRows(n.type)) {
+      const v = n.data[id]
+      if (typeof v === 'string' && v) out.add(v)
+    }
+  }
+  return out
 }
 
-export function addRecipe(
-  graph: NodeGraph,
-  kind: RecipeKind,
-  ctx: { objName: string; color: string; mkId: (p: string) => string }
-): { graph: NodeGraph; variables: Variable[] } {
-  const { mkId } = ctx
-  const y0 = graph.nodes.reduce((m, n) => Math.max(m, n.position.y), -220) + 220
-  const nodes = [...graph.nodes]
-  const edges = [...graph.edges]
-  const variables: Variable[] = []
-  const node = (type: GNodeType, x: number, y: number, data: Record<string, number | string> = {}): string => {
-    const id = mkId('n')
-    nodes.push({ id, type, position: { x, y: y0 + y }, data: { ...NODE_SPECS[type].fields, ...data } })
-    return id
-  }
-  const wire = (source: string, sourceHandle: string, target: string, targetHandle: string): void => {
-    edges.push({ id: mkId('e'), source, sourceHandle, target, targetHandle })
-  }
-  const variable = (name: string, type: VarType, initial: number | string): string => {
-    const id = mkId('v')
-    variables.push({ id, name: `${ctx.objName} ${name}`, type, initial })
-    return id
-  }
-  switch (kind) {
-    case 'colorCycle': {
-      const v = variable('color', 'color', ctx.color)
-      const ev = node('everySeconds', 0, 0, { seconds: 1 })
-      const sh = node('shiftColor', 280, 0, { var: v, hue: 40 })
-      wire(ev, 'then', sh, 'run')
-      const g = node('getVar', 0, 200, { var: v })
-      const out = node('colorOut', 280, 200)
-      wire(g, 'out', out, 'color')
-      break
-    }
-    case 'blink': {
-      const ev = node('everySeconds', 0, 0, { seconds: 0.5 })
-      const act = node('setVisible', 280, 0, { obj: 'self', mode: 'toggle' })
-      wire(ev, 'then', act, 'run')
-      break
-    }
-    case 'appearAt': {
-      const st = node('onStart', 0, 0)
-      const hide = node('setVisible', 280, 0, { obj: 'self', mode: 'hide' })
-      wire(st, 'then', hide, 'run')
-      const at = node('atTime', 0, 200, { time: 2 })
-      const show = node('setVisible', 280, 200, { obj: 'self', mode: 'show' })
-      wire(at, 'then', show, 'run')
-      break
-    }
-    case 'countUp': {
-      const v = variable('count', 'number', 0)
-      const ev = node('everySeconds', 0, 0, { seconds: 1 })
-      const get1 = node('getVar', 0, 200, { var: v })
-      const cmp = node('compare', 280, 200, { op: '<', b: 5 })
-      wire(get1, 'out', cmp, 'a')
-      const gate = node('ifGate', 280, 0)
-      wire(ev, 'then', gate, 'run')
-      wire(cmp, 'out', gate, 'cond')
-      const inc = node('changeVar', 560, 0, { var: v, by: 1 })
-      wire(gate, 'true', inc, 'run')
-      const get2 = node('getVar', 560, 260, { var: v })
-      const k = node('number', 560, 400, { value: 0.15 })
-      const mul = node('multiply', 820, 260)
-      wire(get2, 'out', mul, 'a')
-      wire(k, 'out', mul, 'b')
-      const out = node('output', 1080, 260, { prop: 'scale' })
-      wire(mul, 'out', out, 'value')
-      break
-    }
-    case 'switchEvery': {
-      const v = variable('on', 'bool', 1)
-      const ev = node('everySeconds', 0, 0, { seconds: 2 })
-      const flip = node('toggleVar', 280, 0, { var: v })
-      wire(ev, 'then', flip, 'run')
-      const g = node('getVar', 0, 200, { var: v })
-      const out = node('visibleOut', 280, 200)
-      wire(g, 'out', out, 'cond')
-      break
-    }
-  }
-  return { graph: { ...graph, nodes, edges }, variables }
+/** Which of a block's fields hold an object. */
+export function objectRows(type: GNodeType): string[] {
+  const spec = NODE_SPECS[type]
+  if (!spec) return []
+  return spec.rows.filter((r) => r.type === 'object' || r.id === 'obj').map((r) => r.id)
 }

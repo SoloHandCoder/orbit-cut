@@ -33,7 +33,8 @@ await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setCo
 await page.waitForSelector('.toolbar')
 await page.waitForTimeout(600)
 const S = (fn, arg) => page.evaluate(fn, arg)
-const objects = () => S(() => window.__orbit.getState().project.objects.map((o) => ({ id: o.id, kind: o.kind, name: o.name, finish: o.finish, tracks: Object.keys(o.tracks), nodes: o.graph.nodes.map((n) => n.type), base: o.base })))
+const objects = () => S(() => window.__orbit.getState().project.objects.map((o) => ({ id: o.id, kind: o.kind, name: o.name, finish: o.finish, tracks: Object.keys(o.tracks), base: o.base })))
+const motionsOn = (id) => S((id) => (window.__orbit.getState().project.scripts ?? []).flatMap((x) => x.nodes).filter((n) => n.type === 'startMotion' && n.data.obj === id).map((n) => n.data.motion), id)
 
 // ---- 1. Right-click empty space: Add > Torus lands where you clicked
 const vp = await page.locator('.viewport').boundingBox()
@@ -89,7 +90,7 @@ await page.hover('.menu-item >> text=Add motion')
 await page.click('.menu-item >> text=Heartbeat')
 objs = await objects()
 const t2 = objs.find((o) => o.id === torus.id)
-check(t2.finish === 'metal' && t2.nodes.includes('heartbeat'), 'Finish > Metal and Add motion > Heartbeat applied')
+check(t2.finish === 'metal' && (await motionsOn(torus.id)).includes('heartbeat'), 'Finish > Metal and Add motion > Heartbeat applied')
 
 // ---- 4. Keyboard menu navigation and Escape
 await page.mouse.click(cx, cy, { button: 'right' })
@@ -130,7 +131,7 @@ await S((id) => window.__orbit.getState().set({ selectedId: id }), torus.id)
 await page.keyboard.press('Control+C')
 await page.keyboard.press('Control+V')
 objs = await objects()
-check(objs.length === before + 1 && objs.at(-1).kind === 'torus' && objs.at(-1).nodes.includes('heartbeat'), 'Ctrl+C / Ctrl+V pasted a copy with its effects')
+check(objs.length === before + 1 && objs.at(-1).kind === 'torus' && (await motionsOn(objs.at(-1).id)).includes('heartbeat'), 'Ctrl+C / Ctrl+V pasted a copy with its effects')
 await page.keyboard.press('f')
 await page.waitForTimeout(500)
 check(true, 'F focuses the selection')

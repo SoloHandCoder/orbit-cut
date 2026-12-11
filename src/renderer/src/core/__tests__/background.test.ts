@@ -38,12 +38,13 @@ describe('block search after dropping a wire', () => {
   it('a value wire offers blocks with inputs', () => {
     const from = { nodeId: 'a', handleId: 'out', side: 'source' as const, flow: false }
     expect(fitsWire('compare', from)).toBe(true)
-    expect(fitsWire('colorOut', from)).toBe(true)
+    expect(fitsWire('setColor', from)).toBe(true)
     expect(fitsWire('number', from)).toBe(false)
   })
   it('a wire dragged back from an input offers blocks with outputs', () => {
     expect(fitsWire('number', { nodeId: 'a', handleId: 'a', side: 'target', flow: false })).toBe(true)
-    expect(fitsWire('output', { nodeId: 'a', handleId: 'a', side: 'target', flow: false })).toBe(false)
+    expect(fitsWire('setColor', { nodeId: 'a', handleId: 'a', side: 'target', flow: false })).toBe(false)
+    expect(fitsWire('colorOut', { nodeId: 'a', handleId: 'a', side: 'target', flow: false })).toBe(false)
     expect(fitsWire('everySeconds', { nodeId: 'a', handleId: 'run', side: 'target', flow: true })).toBe(true)
     expect(fitsWire('setVar', { nodeId: 'a', handleId: 'run', side: 'target', flow: true })).toBe(true)
   })

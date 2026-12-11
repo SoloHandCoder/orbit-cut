@@ -1,7 +1,7 @@
 import { useStore } from '../store'
 import { useSettings } from '../appSettings'
 import { TRANSITIONS, transitionAllowed, type TransitionKind } from '../core/transitions'
-import { addBehavior, addRecipe, BEHAVIORS, RECIPES, type BehaviorKind, type RecipeKind } from '../core/graph'
+import { behaviorScript, BEHAVIORS, recipeScript, RECIPES, type BehaviorKind, type RecipeKind } from '../core/scripts'
 import { uid } from '../core/ids'
 import { isShape, SHAPE_KINDS, type Finish, type ObjectKind } from '../core/types'
 import { KIND_ICON } from './icons'
@@ -65,7 +65,7 @@ export function objectMenu(id: string): MenuItem[] {
       { label: s.view === 'camera' ? 'Back to free view' : 'Look through camera', icon: 'camera', shortcut: 'C', onSelect: () => st().set({ view: st().view === 'camera' ? 'free' : 'camera' }) },
       { label: 'Focus', icon: 'target', shortcut: 'F', onSelect: () => { select(); st().focusSelected() } },
       { label: 'Motion', icon: 'nodes', submenu: (Object.keys(BEHAVIORS) as BehaviorKind[]).filter((k) => k === 'shake' || k === 'sway' || k === 'bob' || k === 'orbit').map((k) => ({
-        label: BEHAVIORS[k].label, icon: k, onSelect: () => st().setGraph(id, addBehavior(o.graph, k, uid))
+        label: BEHAVIORS[k].label, icon: k, onSelect: () => { st().addScript(behaviorScript(k, o, uid)) }
       })) },
       { label: 'Reset position', icon: 'reset', onSelect: () => st().resetTransform(id, 'position') }
     ]
@@ -83,13 +83,12 @@ export function objectMenu(id: string): MenuItem[] {
     { label: 'Bring in', icon: 'inLeft', submenu: transitions('in') },
     { label: 'Take out', icon: 'outRight', submenu: transitions('out') },
     { label: 'Add motion', icon: 'nodes', submenu: (Object.keys(BEHAVIORS) as BehaviorKind[]).map((k) => ({
-      label: BEHAVIORS[k].label, icon: k, onSelect: () => st().setGraph(id, addBehavior(st().project.objects.find((x) => x.id === id)!.graph, k, uid))
+      label: BEHAVIORS[k].label, icon: k, onSelect: () => { st().addScript(behaviorScript(k, o, uid)) }
     })) },
-    { label: 'Add script', icon: 'everySeconds', submenu: (Object.keys(RECIPES) as RecipeKind[]).map((k) => ({
+    { label: 'Add script', icon: 'everySeconds', submenu: (Object.keys(RECIPES) as RecipeKind[]).filter((k) => !RECIPES[k].text || o.kind === 'text').map((k) => ({
       label: RECIPES[k].label, icon: `recipe-${k}`, onSelect: () => {
-        const cur = st().project.objects.find((x) => x.id === id)!
-        const r = addRecipe(cur.graph, k, { objName: cur.name, color: cur.color, mkId: uid })
-        st().setScript(id, r.graph, r.variables)
+        const r = recipeScript(k, o, uid)
+        st().addScript(r.script, r.variables)
       }
     })) },
     ...(isShape(o.kind) ? [{ label: 'Finish', icon: 'sphere', submenu: FINISHES.map(([f, label]): MenuItem => ({ label, checked: (o.finish ?? 'matte') === f, onSelect: () => st().setFinish(id, f) })) } as MenuItem] : []),

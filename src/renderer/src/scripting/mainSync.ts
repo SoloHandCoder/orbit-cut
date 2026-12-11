@@ -7,10 +7,12 @@ function sendState(): void {
   const s = useStore.getState()
   send({
     type: 'state',
-    objects: s.project.objects.map((o) => ({ id: o.id, name: o.name, kind: o.kind, graph: o.graph, animated: Object.keys(o.tracks).length > 0, visible: o.visible, color: o.color })),
+    objects: s.project.objects.map((o) => ({ id: o.id, name: o.name, kind: o.kind, visible: o.visible, color: o.color, text: o.text?.content, base: o.base, tracks: o.tracks })),
+    scripts: s.project.scripts ?? [],
     variables: s.project.variables ?? [],
     fps: s.project.fps,
     selectedId: s.selectedId,
+    selectedScriptId: s.selectedScriptId,
     cameraId: s.project.cameraId,
     canUndo: s.past.length > 0,
     canRedo: s.future.length > 0
@@ -26,9 +28,11 @@ export function startMainSync(): () => void {
       case 'scripting-opened': s.set({ scriptingOpen: true }); break
       case 'scripting-closed': s.set({ scriptingOpen: false }); break
       case 'hello': sendState(); sendTime(); break
-      case 'setGraph': s.setGraph(m.id, m.graph, m.history); break
+      case 'updateScript': s.updateScript(m.script.id, () => m.script, m.history); break
+      case 'addScript': s.addScript(m.script, m.addVariables); break
+      case 'deleteScript': s.deleteScript(m.id); break
       case 'setVariables': s.setVariables(m.variables, m.history); break
-      case 'setScript': s.setScript(m.id, m.graph, m.addVariables); break
+      case 'selectScript': s.set({ selectedScriptId: m.id }); break
       case 'select': s.set({ selectedId: m.id }); break
       case 'undo': s.undo(); break
       case 'redo': s.redo(); break
@@ -47,7 +51,7 @@ export function startMainSync(): () => void {
   let pending = false
   const offStore = useStore.subscribe((s, prev) => {
     if (!s.scriptingOpen) return
-    if (s.project.objects !== prev.project.objects || s.project.variables !== prev.project.variables || s.project.fps !== prev.project.fps || s.selectedId !== prev.selectedId || s.past !== prev.past || s.future !== prev.future || s.project.cameraId !== prev.project.cameraId) {
+    if (s.project.objects !== prev.project.objects || s.project.scripts !== prev.project.scripts || s.selectedScriptId !== prev.selectedScriptId || s.project.variables !== prev.project.variables || s.project.fps !== prev.project.fps || s.selectedId !== prev.selectedId || s.past !== prev.past || s.future !== prev.future || s.project.cameraId !== prev.project.cameraId) {
       if (!pending) {
         pending = true
         queueMicrotask(() => {

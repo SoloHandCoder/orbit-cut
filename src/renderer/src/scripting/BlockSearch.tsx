@@ -1,17 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { NODE_GROUPS, NODE_SPECS } from '../core/graph'
+import { NODE_GROUPS, NODE_SPECS, typesFit, type PortType } from '../core/graph'
 import type { GNodeType } from '../core/types'
 import { Icon } from '../ui/icons'
 
 /** What a new block must be able to plug into, when the search was opened by dropping a wire. */
-export interface WireEnd { nodeId: string; handleId: string; side: 'source' | 'target'; flow: boolean }
+export interface WireEnd { nodeId: string; handleId: string; side: 'source' | 'target'; flow: boolean; type?: PortType }
 
-/** Blocks that can take the dropped wire. */
+/** Blocks that can take the dropped wire (an arrow, or a value of the wire's kind). */
 export function fitsWire(t: GNodeType, from: WireEnd | null): boolean {
-  if (!from) return true
   const s = NODE_SPECS[t]
-  if (from.side === 'source') return from.flow ? !!s.flowIn : s.inputs.length > 0
-  return from.flow ? (s.flowOuts?.length ?? 0) > 0 : s.outputs.length > 0
+  if (s.hidden) return false
+  if (!from) return true
+  const type = from.type ?? 'any'
+  if (from.side === 'source') return from.flow ? !!s.flowIn : s.rows.some((r) => r.type && r.id !== 't' && typesFit(type, r.type))
+  return from.flow ? (s.flowOuts?.length ?? 0) > 0 : s.outputs.some((o) => typesFit(o.type, type))
 }
 
 /** Scores how well a block matches the typed text: label start > word start > anywhere > help text. */

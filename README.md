@@ -95,37 +95,42 @@ fade. Plus type on and type off for text.
 
 ### Scripting window
 Visual scripting in its own window (Scripting button or Ctrl+K), so you can put it on a second monitor.
-Every block shows its live value at the playhead.
+A project starts with **no scripts**. Press **New script**, give it a name, and build it. Each script can
+work on any object, and you can have as many as you like.
 
-- **Motion blocks** keep going on top of your keyframes: spin, float, pulse, wobble, orbit, shake, bounce,
-  heartbeat, flicker and sway, plus math blocks (time, number, add, subtract, multiply, divide, wave, random).
-- **Events** start things: *On start*, *Every frame*, *Every few seconds*, *At time* and *When it becomes
-  true*. Wire an event's **Then** arrow to an action, and that action's Then to the next one.
-- **Actions**: set a variable, change it by an amount (a minus number takes away), flip a true/false,
-  set or shift a color (turn it around the color wheel, lighter or darker), and show, hide or switch any
-  object on and off.
-- **Logic**: *If* (goes one way when a check is true, the other when it's false), *Repeat*, *Compare*
-  (>, <, =, ≥, ≤, ≠), *And*, *Or*, *Not* and *True / false*.
-- **Variables**: numbers, true/false switches and colors, shared by every object's script. Add them in the
-  Variables panel, give them a start value, and watch their value change as you scrub.
-- **Results**: *Output* adds a value to any property, *Set color* colors the object, *Show when* only shows
-  it while a check is true.
-- **Recipes** to start from: change color every second, blink on and off, appear at 2s, count up and grow,
-  switch on and off. They're also in the Motion tab and the right-click menu.
+- **Arrows run things.** Events and actions have arrows. An event's arrow runs the action it points to,
+  and that action's arrow runs the next one. Value blocks (maths, compare, text) have no arrows; you
+  wire their outputs into inputs instead. Wires are checked: a number can't go into an arrow input.
+- **Events**: *On start*, *Every frame*, *Every few seconds*, *At time*, *When it becomes true* and
+  *When I get a message*.
+- **Flow**: *If*, *Repeat*, *Wait* (later blocks run after a pause) and *Send message*.
+- **Objects**: show, hide or switch on and off, set color, set text, *Move to* / *Move by*, *Turn to* /
+  *Turn by*, *Set size* / *Change size*, set or change any property, start or stop a motion (spin,
+  float, pulse…), *Clone* (up to 200 copies, each moved or changed on its own), delete a copy, reset.
+- **Reading the scene**: the position, rotation, size, color, text and visibility of any object, the
+  distance between two positions, time, plus maths, true/false logic, text joining and color mixing.
+- **Variables**: numbers, true/false, colors, text, positions (x, y, z) and objects. Every script shares them.
+- **Every input has a variable slot.** Click the little slot next to an input to use a variable there,
+  or make a new one. You can also drag a variable from the list onto an input, or drag it onto the
+  canvas to get a Variable block. Drag an object from the Objects list onto an object input or the canvas.
+- **Recipes** start you off with a whole script: change color every second, blink, appear at 2s, count up
+  and grow, switch on and off, **make a row of copies**, **count on screen** (for text) and wander around.
 - **Right-click the canvas** (or press **Shift+A**) to search for a block and drop it right there.
-  Drag a wire out and let go on empty space to get only the blocks that fit that wire, already
-  connected. Right-click a block to duplicate or delete it.
-- Switch a whole script off and on to compare, find blocks with the search box, and press **Fit all** to
-  see everything.
+  Drag a wire out and let go on empty space to get only the blocks that fit, already connected.
+  Right-click a block to duplicate or delete it.
+- Switch any script off and on, rename it (double-click) or delete it. Undo works for all of it.
+- Copying or duplicating an object also copies the scripts that only control that object.
 
 Scripts run frame by frame from the start of the video, so scrubbing, playback and the exported MP4
-always match.
+always match. Projects from older versions open with their scripts turned into named project scripts.
 
-<img src="docs/media/scripting-events.png" alt="Count up recipe: Every few seconds, If, Compare and a Box count variable">
+<img src="docs/media/scripting.png" alt="The Row of copies script: On start, Wait, Clone, Move by and If, with arrows between them">
 
-<img src="docs/media/scripting-color.png" alt="A color variable that shifts hue every second, wired to Set color">
+<img src="docs/media/scripting-events.png" alt="Score counter script: every second change a number variable and set the text to Score: and the number">
 
-<img src="docs/media/block-search.png" alt="Right-click search in the scripting window, filtered to color blocks">
+<img src="docs/media/scripting-color.png" alt="A color variable that shifts hue every second, used in the Set color block's Color input">
+
+<img src="docs/media/block-search.png" alt="Right-click search in the scripting window">
 
 ### MP4 export
 16:9, 9:16 or 1:1 at 720p, 1080p or 4K, and 24, 30 or 60 fps. Every frame is rendered in full and
@@ -221,7 +226,7 @@ Camera background color and picture (Fill, Fit, Stretch, Darken; checked in expo
 node tests/e2e/background.mjs ./out-e2e-background
 ```
 
-Scripting with events, variables, logic and colors (checks the exported video's pixels too):
+Scripting: named scripts, arrows, variables in inputs, clones and text (checks the exported video's pixels too):
 
 ```bash
 node tests/e2e/scripting.mjs ./out-e2e-scripting

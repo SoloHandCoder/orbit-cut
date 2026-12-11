@@ -72,28 +72,51 @@ export interface NodeGraph {
   disabled?: boolean
 }
 
-/** A value a script can keep and change over time. Shared by every object's script. */
-export type VarType = 'number' | 'bool' | 'color'
+/** A named script. Scripts belong to the project, not to an object: any block can work on any object. */
+export interface Script extends NodeGraph {
+  id: string
+  name: string
+}
+
+export type Vec3 = [number, number, number]
+
+/** A value scripts can keep and change over time. Shared by every script. */
+export type VarType = 'number' | 'bool' | 'color' | 'text' | 'vector' | 'object'
 export interface Variable {
   id: string
   name: string
   type: VarType
-  /** Value at 0s: a number (bools are 0 or 1) or a #rrggbb color. */
-  initial: number | string
+  /**
+   * Value at 0s: a number (true/false are 1 or 0), a #rrggbb color, a text, an [x, y, z] position,
+   * or an object's id ('' for none).
+   */
+  initial: number | string | Vec3
 }
 
 export type GNodeType =
-  | 'time' | 'number' | 'add' | 'multiply' | 'sin'
-  | 'spin' | 'bob' | 'pulse' | 'wobble' | 'orbit' | 'output'
-  | 'shake' | 'bounce' | 'heartbeat' | 'flicker' | 'sway'
   // events
-  | 'onStart' | 'everyFrame' | 'everySeconds' | 'atTime' | 'whenTrue'
-  // actions
-  | 'setVar' | 'changeVar' | 'toggleVar' | 'setColorVar' | 'shiftColor' | 'setVisible' | 'ifGate' | 'repeat'
-  // values and logic
-  | 'getVar' | 'bool' | 'compare' | 'and' | 'or' | 'not' | 'subtract' | 'divide' | 'random' | 'color' | 'mixColor'
-  // results
-  | 'colorOut' | 'visibleOut'
+  | 'onStart' | 'everyFrame' | 'everySeconds' | 'atTime' | 'whenTrue' | 'onMessage'
+  // flow
+  | 'ifGate' | 'repeat' | 'wait' | 'broadcast'
+  // variable actions
+  | 'setVar' | 'changeVar' | 'toggleVar' | 'shiftColor'
+  // object actions
+  | 'setVisible' | 'showIf' | 'setColor' | 'setText' | 'moveTo' | 'moveBy' | 'turnTo' | 'turnBy'
+  | 'setSize' | 'changeSize' | 'setProp' | 'changeProp' | 'offsetProp' | 'startMotion' | 'stopMotion'
+  | 'clone' | 'deleteClone' | 'resetObject'
+  // values
+  | 'getVar' | 'objectRef' | 'lastClone' | 'positionOf' | 'rotationOf' | 'sizeOf' | 'propertyOf' | 'colorOf' | 'textOf'
+  | 'isVisible' | 'distance'
+  | 'time' | 'frameTime' | 'number' | 'add' | 'subtract' | 'multiply' | 'divide' | 'round' | 'abs' | 'min' | 'max'
+  | 'clamp' | 'random' | 'sin'
+  | 'vector' | 'splitVector'
+  | 'bool' | 'compare' | 'and' | 'or' | 'not'
+  | 'text' | 'join'
+  | 'color' | 'mixColor'
+  // waves: values that move over time
+  | 'spin' | 'bob' | 'pulse' | 'wobble' | 'orbit' | 'shake' | 'bounce' | 'heartbeat' | 'flicker' | 'sway'
+  // only in files from before 0.7, converted on load
+  | 'output' | 'colorOut' | 'visibleOut' | 'setColorVar'
 
 export type OutputTarget = AnimProp | 'scale'
 
@@ -109,7 +132,8 @@ export interface SceneObject {
   visible: boolean
   base: Record<AnimProp, number>
   tracks: Tracks
-  graph: NodeGraph
+  /** Only in files from before 0.7: the object's own script. Turned into a project script on load. */
+  graph?: NodeGraph
 }
 
 export interface ImageAsset { id: string; name: string; dataUrl: string; width: number; height: number }
@@ -157,7 +181,9 @@ export interface Project {
   backgroundDim?: number
   /** Script variables (missing in files from before 0.6). */
   variables?: Variable[]
+  /** Scripts (missing in files from before 0.7). */
+  scripts?: Script[]
 }
 
-/** `color` is set when a script colors the object. */
-export type Resolved = Record<AnimProp, number> & { visible: boolean; color?: string }
+/** `color` is set when a script colors the object, `text` when a script changes what a text says. */
+export type Resolved = Record<AnimProp, number> & { visible: boolean; color?: string; text?: string }

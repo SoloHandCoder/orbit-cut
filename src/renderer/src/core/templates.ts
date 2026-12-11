@@ -1,6 +1,6 @@
 import { newObject, newProject, textObject } from './factory'
 import { applyTransition, type TransitionKind } from './transitions'
-import { addBehavior, type BehaviorKind } from './graph'
+import { behaviorScript } from './scripts'
 import { setKey } from './tracks'
 import { EASE_PRESETS } from './presets'
 import { uid } from './ids'
@@ -21,7 +21,6 @@ const keys = (o: SceneObject, prop: AnimProp, pts: [number, number][], ease = EA
   return { ...o, tracks: { ...o.tracks, [prop]: track } }
 }
 const trans = (o: SceneObject, kind: TransitionKind, at: number, dur: number): SceneObject => applyTransition(o, kind, at, dur)
-const behave = (o: SceneObject, kind: BehaviorKind): SceneObject => ({ ...o, graph: addBehavior(o.graph, kind, uid) })
 const place = (o: SceneObject, v: Partial<Record<AnimProp, number>>): SceneObject => ({ ...o, base: { ...o.base, ...v } })
 
 function text(content: string, v: Partial<Record<AnimProp, number>>, style: Partial<NonNullable<SceneObject['text']>> = {}): SceneObject {
@@ -71,7 +70,8 @@ export function fromTemplate(id: TemplateId): Project {
       p.duration = 6
       p.background = '#0c1016'
       let box = place(newObject('box', { name: 'Product', color: '#7c5cff' }), { py: 0.4, sx: 1.6, sy: 1.6, sz: 1.6, rx: 18 })
-      box = behave(trans(box, 'spinIn', 0, 1), 'spin')
+      box = trans(box, 'spinIn', 0, 1)
+      p.scripts = [behaviorScript('spin', box, uid)]
       let label = text('Product name', { py: -1.5, sx: 0.9, sy: 0.9 })
       label = trans(label, 'riseIn', 1, 0.8)
       setCam(keys(keys(cam(), 'pz', [[0, 7], [6, 5.5]]), 'py', [[0, 1.2], [6, 0.6]]))

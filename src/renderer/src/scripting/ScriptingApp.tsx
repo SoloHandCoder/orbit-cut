@@ -1,23 +1,43 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { useScript, startScriptSync } from './scriptStore'
-import { NodeCanvas, DRAG_TYPE, type NodeCanvasHandle } from './NodeCanvas'
+import { NodeCanvas, DRAG_TYPE, OBJ_DRAG, type NodeCanvasHandle } from './NodeCanvas'
 import { VariablesPanel, newVariableFor } from './VariablesPanel'
-import {
-  addBehavior, addRecipe, BEHAVIORS, evalGraphDetailed, NODE_GROUPS, NODE_SPECS, RECIPES,
-  type BehaviorKind, type RecipeKind, type Val
-} from '../core/graph'
-import { simAt } from '../core/sim'
+import { liveValues, NODE_GROUPS, NODE_SPECS, objectsUsed, type Val } from '../core/graph'
+import { behaviorScript, BEHAVIORS, freeScriptName, newScript, recipeScript, RECIPES, type BehaviorKind, type RecipeKind } from '../core/scripts'
+import { simAt, simInput, worldAt } from '../core/sim'
 import { uid } from '../core/ids'
-import type { VarType } from '../core/types'
+import type { NodeGraph, Script, VarType } from '../core/types'
 import { Icon, KIND_ICON } from '../ui/icons'
 
 const fmtTime = (t: number): string => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`
+
+function ScriptName({ script, onDone }: { script: Script; onDone: (name: string | null) => void }): JSX.Element {
+  const [draft, setDraft] = useState(script.name)
+  return (
+    <input
+      className="script-rename"
+      aria-label="Script name"
+      autoFocus
+      value={draft}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => onDone(draft.trim() || null)}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+        if (e.key === 'Escape') onDone(null)
+      }}
+    />
+  )
+}
 
 export function ScriptingApp(): JSX.Element {
   const s = useScript()
   const canvas = useRef<NodeCanvasHandle | null>(null)
   const [query, setQuery] = useState('')
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [forObj, setForObj] = useState<string>('')
   useEffect(() => startScriptSync(), [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -32,44 +52,52 @@ export function ScriptingApp(): JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [s])
 
-  const obj = s.objects.find((o) => o.id === s.selectedId)
+  const script = s.scripts.find((x) => x.id === s.selectedScriptId) ?? s.scripts[0]
+  const objects = useMemo(() => s.objects.map((o) => ({ id: o.id, name: o.name })), [s.objects])
+  // The object recipes and motions are made for: picked here, else the one selected in the editor.
+  const target = s.objects.find((o) => o.id === forObj) ?? s.objects.find((o) => o.id === s.selectedId && o.id !== s.cameraId) ?? s.objects.find((o) => o.id !== s.cameraId)
+
   // Live values for every block, plus each variable's value right now (`var:<id>`).
-  const state = useMemo(() => simAt(s.time), [s.time, s.objects, s.variables, s.fps])
+  const state = useMemo(() => simAt(s.time), [s.time, s.objects, s.scripts, s.variables, s.fps])
   const values = useMemo(() => {
-    const out: Record<string, Val> = obj ? { ...evalGraphDetailed(obj.graph, s.time, { state, fps: s.fps }).values } : {}
-    for (const v of s.variables) out[`var:${v.id}`] = state.vars[v.id] ?? v.initial
+    const out: Record<string, Val> = script ? { ...liveValues(script, s.time, worldAt(simInput(), state, s.time), s.fps) } : {}
+    for (const v of s.variables) out[`var:${v.id}`] = state.vars[v.id] ?? (v.initial as Val)
     return out
-  }, [obj, s.time, state, s.fps, s.variables])
+  }, [script, s.time, state, s.fps, s.variables])
   useEffect(() => {
-    document.title = obj ? `Scripting — ${obj.name}` : 'Scripting — Orbit Cut'
-  }, [obj])
+    document.title = script ? `Scripting — ${script.name}` : 'Scripting — Orbit Cut'
+  }, [script])
 
   const newVariable = (type: VarType): string => {
-    const v = newVariableFor(type, s.variables, obj?.color)
+    const v = newVariableFor(type, s.variables, target?.color)
     s.setVariables([...s.variables, v])
     return v.id
+  }
+  const createScript = (): void => {
+    const sc = newScript(freeScriptName(s.scripts), uid)
+    s.addScript(sc)
+    setRenaming(sc.id)
+  }
+  const setGraph = (g: NodeGraph, history = true): void => {
+    if (script) s.updateScript({ ...script, nodes: g.nodes, edges: g.edges, disabled: g.disabled }, history)
   }
 
   const q = query.trim().toLowerCase()
   const match = (label: string, help: string): boolean => !q || label.toLowerCase().includes(q) || help.toLowerCase().includes(q)
-  const recipes = (Object.keys(RECIPES) as RecipeKind[]).filter((k) => match(RECIPES[k].label, RECIPES[k].help))
-  const behaviors = (Object.keys(BEHAVIORS) as BehaviorKind[]).filter((k) => match(BEHAVIORS[k].label, NODE_SPECS[k].help))
-  const groups = NODE_GROUPS.map((g) => ({ ...g, types: g.types.filter((t) => match(NODE_SPECS[t].label, NODE_SPECS[t].help)) })).filter((g) => g.types.length > 0)
+  const recipes = (Object.keys(RECIPES) as RecipeKind[]).filter((k) => (!RECIPES[k].text || target?.kind === 'text') && match(RECIPES[k].label, RECIPES[k].help))
+  const behaviors = (Object.keys(BEHAVIORS) as BehaviorKind[]).filter((k) => match(BEHAVIORS[k].label, ''))
+  const groups = NODE_GROUPS.map((g) => ({ ...g, types: g.types.filter((t) => !NODE_SPECS[t].hidden && match(NODE_SPECS[t].label, NODE_SPECS[t].help)) })).filter((g) => g.types.length > 0)
 
   return (
     <div className="sw">
       <header className="sw-bar">
         <div className="sw-title">
           <strong>Scripting</strong>
-          {obj && <span className="muted">{obj.name}</span>}
-          {obj && obj.graph.nodes.length > 0 && (
-            <label className="sw-switch" title="Switch this object's script off to see it without it. The blocks stay.">
-              <input
-                type="checkbox"
-                checked={!obj.graph.disabled}
-                onChange={(e) => s.setGraph(obj.id, { ...obj.graph, disabled: !e.target.checked })}
-              />
-              <span>{obj.graph.disabled ? 'Script off' : 'Script on'}</span>
+          {script && <span className="muted">{script.name}</span>}
+          {script && (
+            <label className="sw-switch" title="Switch this script off to see the video without it. The blocks stay.">
+              <input type="checkbox" checked={!script.disabled} onChange={(e) => s.updateScript({ ...script, disabled: !e.target.checked })} />
+              <span>{script.disabled ? 'Script off' : 'Script on'}</span>
             </label>
           )}
         </div>
@@ -79,67 +107,119 @@ export function ScriptingApp(): JSX.Element {
           <span className="sep" />
           <button className="icon-btn" title="Back to start" onClick={() => s.send({ type: 'seek', time: 0 })}><Icon name="start" /></button>
           <button className="icon-btn play" title="Play or pause (Space)" onClick={() => s.send({ type: 'togglePlay' })}><Icon name={s.playing ? 'pause' : 'play'} /></button>
-          <input className="sw-scrub" type="range" min={0} max={s.duration} step={0.01} value={s.time} onChange={(e) => s.send({ type: 'seek', time: +e.target.value })} />
+          <input className="sw-scrub" type="range" aria-label="Time" min={0} max={s.duration} step={0.01} value={s.time} onChange={(e) => s.send({ type: 'seek', time: +e.target.value })} />
           <span className="timecode">{fmtTime(s.time)}</span>
         </div>
       </header>
 
       <div className="sw-main">
-        <aside className="sw-objects">
-          <h4>Objects</h4>
-          <ul>
-            {s.objects.map((o) => {
-              const blocks = o.graph.nodes.filter((n) => NODE_SPECS[n.type]?.kind !== 'result').length
-              return (
-                <li key={o.id}>
-                  <button className={`${o.id === s.selectedId ? 'on' : ''} ${o.graph.disabled ? 'script-off' : ''}`} onClick={() => s.select(o.id)}>
-                    <Icon name={KIND_ICON[o.kind]} />
-                    <span className="name">{o.name}</span>
-                    {blocks > 0 && (
-                      <span className="count" title={o.graph.disabled ? 'Script switched off' : `${blocks} block${blocks > 1 ? 's' : ''}`}>
-                        {o.graph.disabled ? 'off' : blocks}
-                      </span>
-                    )}
-                  </button>
+        <aside className="sw-side">
+          <section className="sw-scripts">
+            <div className="sw-head">
+              <h4>Scripts</h4>
+              <button className="tb-btn small" onClick={createScript} title="Make a new, empty script"><Icon name="plus" size={13} /> New script</button>
+            </div>
+            {s.scripts.length === 0 && <p className="hint">No scripts yet. Make one, then add blocks to it.</p>}
+            <ul>
+              {s.scripts.map((x) => (
+                <li key={x.id} className={`script-row ${x.id === script?.id ? 'on' : ''} ${x.disabled ? 'script-off' : ''}`}>
+                  {renaming === x.id ? (
+                    <ScriptName script={x} onDone={(name) => {
+                      setRenaming(null)
+                      if (name && name !== x.name) s.updateScript({ ...x, name })
+                    }} />
+                  ) : (
+                    <button className="script-pick" onClick={() => s.selectScript(x.id)} onDoubleClick={() => setRenaming(x.id)} title="Double-click to rename">
+                      <Icon name="nodes" />
+                      <span className="name">{x.name}</span>
+                      <span className="count">{x.disabled ? 'off' : x.nodes.length}</span>
+                    </button>
+                  )}
+                  <span className="script-actions">
+                    <input type="checkbox" aria-label={`${x.name} on`} title={x.disabled ? 'Switched off' : 'Switched on'} checked={!x.disabled}
+                      onChange={(e) => s.updateScript({ ...x, disabled: !e.target.checked })} />
+                    <button className="icon-btn small" title="Rename" aria-label={`Rename ${x.name}`} onClick={() => setRenaming(x.id)}><Icon name="text" size={12} /></button>
+                    <button className="icon-btn small" title="Delete script" aria-label={`Delete ${x.name}`} onClick={() => s.deleteScript(x.id)}><Icon name="trash" size={12} /></button>
+                  </span>
                 </li>
-              )
-            })}
-          </ul>
-          <VariablesPanel values={values} defaultColor={obj?.color} />
+              ))}
+            </ul>
+          </section>
+
+          <section className="sw-objects">
+            <h4>Objects</h4>
+            <p className="hint">Drag one onto an object input, or onto the canvas.</p>
+            <ul>
+              {s.objects.map((o) => {
+                const used = script ? objectsUsed(script).has(o.id) : false
+                return (
+                  <li key={o.id}>
+                    <button
+                      className={`${o.id === s.selectedId ? 'on' : ''}`}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData(OBJ_DRAG, o.id)
+                        e.dataTransfer.effectAllowed = 'copyLink'
+                      }}
+                      onClick={() => s.select(o.id)}
+                      title="Click to select it in the editor. Drag it into the script."
+                    >
+                      <Icon name={KIND_ICON[o.kind]} />
+                      <span className="name">{o.name}</span>
+                      {used && <span className="count" title="Used by this script">in script</span>}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+
+          <VariablesPanel values={values} defaultColor={target?.color} objects={objects} />
           {!s.connected && <p className="hint">Connecting to the editor…</p>}
         </aside>
 
         <section className="sw-canvas">
-          {obj ? (
+          {script ? (
             <ReactFlowProvider>
               <NodeCanvas
-                objId={obj.id}
-                graph={obj.graph}
+                graphKey={script.id}
+                graph={script}
                 values={values}
-                setGraph={s.setGraph}
+                onChange={setGraph}
                 onReady={(h) => (canvas.current = h)}
                 variables={s.variables}
-                objects={s.objects.filter((o) => o.id !== obj.id && o.id !== s.cameraId)}
-                selfName={obj.name}
+                objects={objects}
                 newVariable={newVariable}
               />
-              {obj.graph.nodes.length === 0 && (
+              {script.nodes.length === 0 && (
                 <div className="canvas-empty">
-                  <p><strong>{obj.name}</strong> has no blocks yet.</p>
+                  <p><strong>{script.name}</strong> is empty.</p>
                   <p className="hint">
-                    <strong>Right-click</strong> to search for a block, or pick a recipe on the right. Start with an
-                    <strong> Event</strong> (On start, Every few seconds…) and wire its <em>Then</em> arrow to an action.
+                    <strong>Right-click</strong> to find a block. Start with an <strong>event</strong> like On start or
+                    Every few seconds, then drag its arrow to an action like Move by or Set text.
                   </p>
                 </div>
               )}
             </ReactFlowProvider>
           ) : (
-            <div className="canvas-empty"><p>Pick an object on the left to script it.</p></div>
+            <div className="canvas-empty">
+              <p><strong>No scripts yet</strong></p>
+              <p className="hint">A script is a set of blocks that can move and change any of your objects. Make an empty one, or start from a recipe on the right.</p>
+              <button className="accent" onClick={createScript}><Icon name="plus" /> New script</button>
+            </div>
           )}
         </section>
 
         <aside className="sw-palette">
           <input className="palette-search" type="search" placeholder="Find a block" value={query} onChange={(e) => setQuery(e.target.value)} />
+          {(recipes.length > 0 || behaviors.length > 0) && target && (
+            <label className="palette-for">
+              <span>Recipes for</span>
+              <select aria-label="Recipes for" value={target.id} onChange={(e) => setForObj(e.target.value)}>
+                {s.objects.filter((o) => o.id !== s.cameraId).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            </label>
+          )}
           {recipes.length > 0 && (
             <>
               <h4>Recipes</h4>
@@ -148,12 +228,12 @@ export function ScriptingApp(): JSX.Element {
                   <button
                     key={k}
                     className="palette-item"
-                    disabled={!obj}
+                    disabled={!target}
                     title={RECIPES[k].help}
                     onClick={() => {
-                      if (!obj) return
-                      const r = addRecipe(obj.graph, k, { objName: obj.name, color: obj.color, mkId: uid })
-                      s.setScript(obj.id, r.graph, r.variables)
+                      if (!target) return
+                      const r = recipeScript(k, target, uid)
+                      s.addScript(r.script, r.variables)
                     }}
                   >
                     <Icon name={`recipe-${k}`} />
@@ -171,7 +251,7 @@ export function ScriptingApp(): JSX.Element {
               <h4>Motion presets</h4>
               <div className="palette-list compact">
                 {behaviors.map((k) => (
-                  <button key={k} className="palette-item" disabled={!obj} onClick={() => obj && s.setGraph(obj.id, addBehavior(obj.graph, k, uid))}>
+                  <button key={k} className="palette-item" disabled={!target} onClick={() => target && s.addScript(behaviorScript(k, target, uid))}>
                     <Icon name={k} />
                     <span>{BEHAVIORS[k].label}</span>
                   </button>
@@ -187,14 +267,14 @@ export function ScriptingApp(): JSX.Element {
                   <button
                     key={t}
                     className={`palette-item block kind-${NODE_SPECS[t].kind}`}
-                    disabled={!obj}
-                    draggable={!!obj}
+                    disabled={!script}
+                    draggable={!!script}
                     onDragStart={(e) => {
                       e.dataTransfer.setData(DRAG_TYPE, t)
                       e.dataTransfer.effectAllowed = 'copy'
                     }}
                     onClick={() => canvas.current?.addAtCenter(t)}
-                    title="Click to add, or drag onto the canvas"
+                    title={script ? 'Click to add, or drag onto the canvas' : 'Make a script first'}
                   >
                     <Icon name={t} />
                     <span>
@@ -208,8 +288,8 @@ export function ScriptingApp(): JSX.Element {
           ))}
           {q && recipes.length + behaviors.length + groups.length === 0 && <p className="hint">No blocks match “{query}”.</p>}
           <p className="hint palette-tip">
-            Right-click the canvas (or press Shift+A) to search for a block. Drop a wire on empty space to add a
-            block already connected to it. Thick wires decide what happens next; thin wires carry values.
+            Right-click the canvas (or press Shift+A) to search for a block. Arrows decide what happens next; thin
+            wires carry values. Drag a variable onto any input to use it there.
           </p>
         </aside>
       </div>
