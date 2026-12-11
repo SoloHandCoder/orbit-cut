@@ -34,6 +34,8 @@ function starDotTexture(): THREE.Texture {
   return starDot
 }
 const noRaycast = (): void => {}
+/** Last color applied to each material, so it is only set when it changes. */
+const scriptColor = new WeakMap<THREE.Material, string>()
 
 function ObjectMesh({ obj }: { obj: SceneObject }): JSX.Element {
   const ref = useRef<THREE.Mesh>(null)
@@ -45,6 +47,8 @@ function ObjectMesh({ obj }: { obj: SceneObject }): JSX.Element {
     const mesh = ref.current
     if (!mesh) return
     meshRefs.set(obj.id, mesh)
+    // React may have just reset the material's color from props; make the applier set it again.
+    if (matRef.current) scriptColor.delete(matRef.current)
     appliers.set(obj.id, (t) => {
       const r = evaluateObject(obj, t)
       applyToMesh(mesh, r)
@@ -53,6 +57,12 @@ function ObjectMesh({ obj }: { obj: SceneObject }): JSX.Element {
         m.opacity = r.opacity
         m.transparent = r.opacity < 1 || obj.kind === 'image'
         m.depthWrite = r.opacity >= 0.999
+        // A script color tints images and replaces a shape's own color.
+        const want = r.color ?? (obj.kind === 'image' && image ? '#ffffff' : obj.color)
+        if (scriptColor.get(m) !== want) {
+          m.color.set(want)
+          scriptColor.set(m, want)
+        }
       }
     })
     appliers.get(obj.id)!(useStore.getState().time)
@@ -60,7 +70,7 @@ function ObjectMesh({ obj }: { obj: SceneObject }): JSX.Element {
       appliers.delete(obj.id)
       meshRefs.delete(obj.id)
     }
-  }, [obj])
+  }, [obj, image])
 
   const onClick = (e: { stopPropagation: () => void; delta: number }): void => {
     e.stopPropagation()
@@ -156,11 +166,20 @@ function TextMesh({ obj }: { obj: SceneObject }): JSX.Element {
     const g = group.current
     if (!g) return
     meshRefs.set(obj.id, g)
+    if (mat.current) scriptColor.delete(mat.current)
     appliers.set(obj.id, (t) => {
       const r = evaluateObject(obj, t)
       applyToMesh(g, r)
       const m = mat.current
-      if (m) m.opacity = r.opacity
+      if (m) {
+        m.opacity = r.opacity
+        // Text is drawn in its own color; a script color tints it.
+        const want = r.color ?? '#ffffff'
+        if (scriptColor.get(m) !== want) {
+          m.color.set(want)
+          scriptColor.set(m, want)
+        }
+      }
       const st = state.current
       const n = revealCount(style.content, r.reveal)
       if (st.layout && n !== st.shown && st.tex) {

@@ -1,7 +1,7 @@
 import { useStore } from '../store'
 import { useSettings } from '../appSettings'
 import { TRANSITIONS, transitionAllowed, type TransitionKind } from '../core/transitions'
-import { addBehavior, BEHAVIORS, type BehaviorKind } from '../core/graph'
+import { addBehavior, addRecipe, BEHAVIORS, RECIPES, type BehaviorKind, type RecipeKind } from '../core/graph'
 import { uid } from '../core/ids'
 import { isShape, SHAPE_KINDS, type Finish, type ObjectKind } from '../core/types'
 import { KIND_ICON } from './icons'
@@ -84,6 +84,13 @@ export function objectMenu(id: string): MenuItem[] {
     { label: 'Take out', icon: 'outRight', submenu: transitions('out') },
     { label: 'Add motion', icon: 'nodes', submenu: (Object.keys(BEHAVIORS) as BehaviorKind[]).map((k) => ({
       label: BEHAVIORS[k].label, icon: k, onSelect: () => st().setGraph(id, addBehavior(st().project.objects.find((x) => x.id === id)!.graph, k, uid))
+    })) },
+    { label: 'Add script', icon: 'everySeconds', submenu: (Object.keys(RECIPES) as RecipeKind[]).map((k) => ({
+      label: RECIPES[k].label, icon: `recipe-${k}`, onSelect: () => {
+        const cur = st().project.objects.find((x) => x.id === id)!
+        const r = addRecipe(cur.graph, k, { objName: cur.name, color: cur.color, mkId: uid })
+        st().setScript(id, r.graph, r.variables)
+      }
     })) },
     ...(isShape(o.kind) ? [{ label: 'Finish', icon: 'sphere', submenu: FINISHES.map(([f, label]): MenuItem => ({ label, checked: (o.finish ?? 'matte') === f, onSelect: () => st().setFinish(id, f) })) } as MenuItem] : []),
     { kind: 'separator' },

@@ -89,11 +89,32 @@ fade. Plus type on and type off for text.
 
 ### Scripting window
 Visual scripting in its own window (Scripting button or Ctrl+K), so you can put it on a second monitor.
-Connect blocks to make motion that keeps going on top of your keyframes: spin, float, pulse, wobble and
-orbit, shake, bounce, heartbeat, flicker and sway, plus math blocks (time, number, add, multiply, wave) wired to any property. Every block shows its
-live value at the playhead.
+Every block shows its live value at the playhead.
 
-<img src="docs/media/scripting.png" alt="Scripting window with Float and Wobble blocks wired to outputs">
+- **Motion blocks** keep going on top of your keyframes: spin, float, pulse, wobble, orbit, shake, bounce,
+  heartbeat, flicker and sway, plus math blocks (time, number, add, subtract, multiply, divide, wave, random).
+- **Events** start things: *On start*, *Every frame*, *Every few seconds*, *At time* and *When it becomes
+  true*. Wire an event's **Then** arrow to an action, and that action's Then to the next one.
+- **Actions**: set a variable, change it by an amount (a minus number takes away), flip a true/false,
+  set or shift a color (turn it around the color wheel, lighter or darker), and show, hide or switch any
+  object on and off.
+- **Logic**: *If* (goes one way when a check is true, the other when it's false), *Repeat*, *Compare*
+  (>, <, =, ≥, ≤, ≠), *And*, *Or*, *Not* and *True / false*.
+- **Variables**: numbers, true/false switches and colors, shared by every object's script. Add them in the
+  Variables panel, give them a start value, and watch their value change as you scrub.
+- **Results**: *Output* adds a value to any property, *Set color* colors the object, *Show when* only shows
+  it while a check is true.
+- **Recipes** to start from: change color every second, blink on and off, appear at 2s, count up and grow,
+  switch on and off. They're also in the Motion tab and the right-click menu.
+- Switch a whole script off and on to compare, find blocks with the search box, and press **Fit all** to
+  see everything.
+
+Scripts run frame by frame from the start of the video, so scrubbing, playback and the exported MP4
+always match.
+
+<img src="docs/media/scripting-events.png" alt="Count up recipe: Every few seconds, If, Compare and a Box count variable">
+
+<img src="docs/media/scripting-color.png" alt="A color variable that shifts hue every second, wired to Set color">
 
 ### MP4 export
 16:9, 9:16 or 1:1 at 720p, 1080p or 4K, and 24, 30 or 60 fps. Every frame is rendered in full and
@@ -179,6 +200,12 @@ Right-click menus, shapes, copy/paste and the open-ended timeline:
 
 ```bash
 node tests/e2e/editing.mjs ./out-e2e-editing
+```
+
+Scripting with events, variables, logic and colors (checks the exported video's pixels too):
+
+```bash
+node tests/e2e/scripting.mjs ./out-e2e-scripting
 ```
 
 Regenerate the screenshots and GIFs in `docs/media` (needs a build first):

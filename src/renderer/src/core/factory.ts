@@ -42,7 +42,7 @@ export function newProject(): Project {
   cam.base.py = 0.5
   return {
     version: 1, name: 'Untitled', duration: 6, fps: 30, aspect: '16:9', background: '#0d0f1a',
-    images: {}, fonts: {}, sounds: {}, clips: [], objects: [cam], cameraId: cam.id
+    images: {}, fonts: {}, sounds: {}, clips: [], objects: [cam], cameraId: cam.id, variables: []
   }
 }
 
@@ -65,6 +65,7 @@ export function parseProject(json: string): Project {
   p.fonts ??= {}
   p.sounds ??= {}
   p.clips ??= []
+  p.variables ??= []
   for (const o of p.objects) if (o.kind === 'text') o.text = { ...DEFAULT_TEXT, ...o.text }
   return p
 }

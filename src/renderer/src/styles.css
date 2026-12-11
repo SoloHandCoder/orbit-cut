@@ -470,3 +470,66 @@ kbd { font: 11px/1 var(--font); background: var(--raised); border: 1px solid var
 .menu-sep { height: 1px; background: var(--line-soft); margin: 5px 4px; }
 .menu-heading { padding: 6px 8px 3px; font-size: 11px; color: var(--faint); font-weight: 600; }
 .seg.wrap { flex-wrap: wrap; }
+
+/* ---- Scripting: events, logic, variables */
+.gnode-head { position: relative; }
+.gnode-title { flex: 1; }
+.gnode.kind-event .gnode-head svg { color: #f5b83d; }
+.gnode.kind-action .gnode-head svg { color: #5ad7ff; }
+.gnode.kind-logic .gnode-head svg { color: #9cf28a; }
+.gnode.kind-variable .gnode-head svg { color: #ff8fc8; }
+.gnode.kind-motion .gnode-head svg, .gnode.kind-math .gnode-head svg { color: var(--muted); }
+.gnode.kind-event { border-radius: 14px 10px 10px 10px; }
+.gnode.off { opacity: .5; }
+.gport.with-field { justify-content: space-between; gap: 6px; }
+.gport.with-field .gfield { padding: 0; }
+.gport.flow-row { color: var(--text); }
+.gnode-live { position: relative; display: flex; justify-content: flex-end; align-items: center; min-height: 22px; }
+.gnode-live .react-flow__handle-right { right: -14px; }
+.gfield input[type='color'], .var-row input[type='color'] { width: 40px; height: 20px; padding: 0 2px; border-radius: 4px; cursor: pointer; }
+.gfield select.op { width: 46px; text-align: center; }
+.gfield select.empty { color: #f5b83d; }
+.live-color { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.live-color i { width: 11px; height: 11px; border-radius: 3px; border: 1px solid #fff3; display: inline-block; }
+
+/* Do-next wires: thick and bright, with arrow dots. Value wires: thin and quiet. */
+.react-flow__handle.flow { width: 12px; height: 14px; border: none; border-radius: 0; background: #d9d9e3; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.react-flow__handle.flow:hover, .react-flow__handle.flow.connectingfrom { background: #fff; }
+.react-flow__handle-left.flow { left: -7px; }
+.react-flow__handle-right.flow { right: -7px; }
+.react-flow__edge.flow .react-flow__edge-path { stroke: #d9d9e3; stroke-width: 3; }
+.react-flow__edge.data .react-flow__edge-path { stroke: #6e6f7c; stroke-width: 1.75; }
+.react-flow__edge.selected .react-flow__edge-path { stroke: var(--select); }
+.react-flow__connection-path { stroke: #d9d9e3; stroke-width: 2; }
+
+/* Window bits */
+.sw-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-left: 8px; cursor: pointer; }
+.sw-switch input { accent-color: var(--select); }
+.sw-objects li button.script-off .count { color: #f5b83d; }
+.palette-search { width: 100%; margin: 10px 0 2px; padding: 6px 9px; }
+.palette-list.compact .palette-item { padding: 4px 8px; align-items: center; }
+.palette-item.kind-event svg { color: #f5b83d; }
+.palette-item.kind-action svg { color: #5ad7ff; }
+.palette-item.kind-logic svg { color: #9cf28a; }
+.palette-item.kind-variable svg { color: #ff8fc8; }
+.palette-item.kind-result svg { color: var(--select); }
+
+.sw-vars { margin-top: 18px; padding-top: 4px; border-top: 1px solid var(--line-soft); }
+.sw-vars ul { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.var-row { display: grid; grid-template-columns: 16px 1fr auto auto; grid-template-rows: auto auto; align-items: center; column-gap: 6px; row-gap: 2px; }
+.var-row > svg { color: #ff8fc8; }
+.var-name { min-width: 0; width: 100%; padding: 3px 6px; background: transparent; border-color: transparent; }
+.var-name:hover, .var-name:focus { background: var(--ink); border-color: var(--line); }
+.var-start input[type='number'] { width: 52px; text-align: right; padding: 2px 5px; }
+.var-start select { padding: 2px 4px; }
+.var-now { grid-column: 2 / 5; font-size: 11px; color: var(--faint); padding-left: 7px; font-variant-numeric: tabular-nums; }
+.icon-btn.small { width: 22px; height: 22px; padding: 0; }
+.var-add { display: flex; flex-wrap: wrap; gap: 4px; }
+.var-add button { font-size: 11.5px; padding: 4px 7px; gap: 4px; background: var(--raised); color: var(--muted); }
+.var-add button:hover { color: var(--text); }
+.gnode-head:last-child { border-bottom: none; }
+.canvas-tools .icon-btn { width: auto; gap: 6px; padding: 4px 9px; background: var(--panel); border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.canvas-tools .icon-btn:hover { color: var(--text); }
+.check-row { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--muted); font-size: 12.5px; cursor: pointer; }
+.check-row input { accent-color: var(--select); }
+.block-list.off { opacity: .5; }

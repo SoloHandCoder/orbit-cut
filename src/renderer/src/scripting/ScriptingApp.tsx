@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { useScript, startScriptSync } from './scriptStore'
 import { NodeCanvas, DRAG_TYPE, type NodeCanvasHandle } from './NodeCanvas'
-import { addBehavior, BEHAVIORS, evalGraphDetailed, NODE_GROUPS, NODE_SPECS, type BehaviorKind } from '../core/graph'
+import { VariablesPanel, newVariableFor } from './VariablesPanel'
+import {
+  addBehavior, addRecipe, BEHAVIORS, evalGraphDetailed, NODE_GROUPS, NODE_SPECS, RECIPES,
+  type BehaviorKind, type RecipeKind, type Val
+} from '../core/graph'
+import { simAt } from '../core/sim'
 import { uid } from '../core/ids'
+import type { VarType } from '../core/types'
 import { Icon, KIND_ICON } from '../ui/icons'
 
 const fmtTime = (t: number): string => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`
@@ -11,6 +17,7 @@ const fmtTime = (t: number): string => `${Math.floor(t / 60)}:${(t % 60).toFixed
 export function ScriptingApp(): JSX.Element {
   const s = useScript()
   const canvas = useRef<NodeCanvasHandle | null>(null)
+  const [query, setQuery] = useState('')
   useEffect(() => startScriptSync(), [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -26,10 +33,28 @@ export function ScriptingApp(): JSX.Element {
   }, [s])
 
   const obj = s.objects.find((o) => o.id === s.selectedId)
-  const values = useMemo(() => (obj ? evalGraphDetailed(obj.graph, s.time).values : {}), [obj, s.time])
+  // Live values for every block, plus each variable's value right now (`var:<id>`).
+  const state = useMemo(() => simAt(s.time), [s.time, s.objects, s.variables, s.fps])
+  const values = useMemo(() => {
+    const out: Record<string, Val> = obj ? { ...evalGraphDetailed(obj.graph, s.time, { state, fps: s.fps }).values } : {}
+    for (const v of s.variables) out[`var:${v.id}`] = state.vars[v.id] ?? v.initial
+    return out
+  }, [obj, s.time, state, s.fps, s.variables])
   useEffect(() => {
     document.title = obj ? `Scripting — ${obj.name}` : 'Scripting — Orbit Cut'
   }, [obj])
+
+  const newVariable = (type: VarType): string => {
+    const v = newVariableFor(type, s.variables, obj?.color)
+    s.setVariables([...s.variables, v])
+    return v.id
+  }
+
+  const q = query.trim().toLowerCase()
+  const match = (label: string, help: string): boolean => !q || label.toLowerCase().includes(q) || help.toLowerCase().includes(q)
+  const recipes = (Object.keys(RECIPES) as RecipeKind[]).filter((k) => match(RECIPES[k].label, RECIPES[k].help))
+  const behaviors = (Object.keys(BEHAVIORS) as BehaviorKind[]).filter((k) => match(BEHAVIORS[k].label, NODE_SPECS[k].help))
+  const groups = NODE_GROUPS.map((g) => ({ ...g, types: g.types.filter((t) => match(NODE_SPECS[t].label, NODE_SPECS[t].help)) })).filter((g) => g.types.length > 0)
 
   return (
     <div className="sw">
@@ -37,6 +62,16 @@ export function ScriptingApp(): JSX.Element {
         <div className="sw-title">
           <strong>Scripting</strong>
           {obj && <span className="muted">{obj.name}</span>}
+          {obj && obj.graph.nodes.length > 0 && (
+            <label className="sw-switch" title="Switch this object's script off to see it without it. The blocks stay.">
+              <input
+                type="checkbox"
+                checked={!obj.graph.disabled}
+                onChange={(e) => s.setGraph(obj.id, { ...obj.graph, disabled: !e.target.checked })}
+              />
+              <span>{obj.graph.disabled ? 'Script off' : 'Script on'}</span>
+            </label>
+          )}
         </div>
         <div className="sw-transport">
           <button className="icon-btn" title="Undo (Ctrl+Z)" disabled={!s.canUndo} onClick={() => s.send({ type: 'undo' })}><Icon name="undo" /></button>
@@ -54,29 +89,47 @@ export function ScriptingApp(): JSX.Element {
           <h4>Objects</h4>
           <ul>
             {s.objects.map((o) => {
-              const blocks = o.graph.nodes.filter((n) => n.type !== 'output').length
+              const blocks = o.graph.nodes.filter((n) => NODE_SPECS[n.type]?.kind !== 'result').length
               return (
                 <li key={o.id}>
-                  <button className={o.id === s.selectedId ? 'on' : ''} onClick={() => s.select(o.id)}>
+                  <button className={`${o.id === s.selectedId ? 'on' : ''} ${o.graph.disabled ? 'script-off' : ''}`} onClick={() => s.select(o.id)}>
                     <Icon name={KIND_ICON[o.kind]} />
                     <span className="name">{o.name}</span>
-                    {blocks > 0 && <span className="count" title={`${blocks} block${blocks > 1 ? 's' : ''}`}>{blocks}</span>}
+                    {blocks > 0 && (
+                      <span className="count" title={o.graph.disabled ? 'Script switched off' : `${blocks} block${blocks > 1 ? 's' : ''}`}>
+                        {o.graph.disabled ? 'off' : blocks}
+                      </span>
+                    )}
                   </button>
                 </li>
               )
             })}
           </ul>
+          <VariablesPanel values={values} defaultColor={obj?.color} />
           {!s.connected && <p className="hint">Connecting to the editor…</p>}
         </aside>
 
         <section className="sw-canvas">
           {obj ? (
             <ReactFlowProvider>
-              <NodeCanvas objId={obj.id} graph={obj.graph} values={values} setGraph={s.setGraph} onReady={(h) => (canvas.current = h)} />
+              <NodeCanvas
+                objId={obj.id}
+                graph={obj.graph}
+                values={values}
+                setGraph={s.setGraph}
+                onReady={(h) => (canvas.current = h)}
+                variables={s.variables}
+                objects={s.objects.filter((o) => o.id !== obj.id && o.id !== s.cameraId)}
+                selfName={obj.name}
+                newVariable={newVariable}
+              />
               {obj.graph.nodes.length === 0 && (
                 <div className="canvas-empty">
                   <p><strong>{obj.name}</strong> has no blocks yet.</p>
-                  <p className="hint">Start from a preset on the right, or drag blocks onto the canvas and connect them. Blocks run on top of keyframes, all the time.</p>
+                  <p className="hint">
+                    Pick a recipe on the right to see how it works, or start with an <strong>Event</strong> block
+                    (On start, Every few seconds…) and wire its <em>Then</em> dot to an action.
+                  </p>
                 </div>
               )}
             </ReactFlowProvider>
@@ -86,23 +139,54 @@ export function ScriptingApp(): JSX.Element {
         </section>
 
         <aside className="sw-palette">
-          <h4>Presets</h4>
-          <div className="palette-list">
-            {(Object.keys(BEHAVIORS) as BehaviorKind[]).map((k) => (
-              <button key={k} className="palette-item" disabled={!obj} onClick={() => obj && s.setGraph(obj.id, addBehavior(obj.graph, k, uid))}>
-                <Icon name={k} />
-                <span>{BEHAVIORS[k].label}</span>
-              </button>
-            ))}
-          </div>
-          {NODE_GROUPS.map((g) => (
+          <input className="palette-search" type="search" placeholder="Find a block" value={query} onChange={(e) => setQuery(e.target.value)} />
+          {recipes.length > 0 && (
+            <>
+              <h4>Recipes</h4>
+              <div className="palette-list">
+                {recipes.map((k) => (
+                  <button
+                    key={k}
+                    className="palette-item"
+                    disabled={!obj}
+                    title={RECIPES[k].help}
+                    onClick={() => {
+                      if (!obj) return
+                      const r = addRecipe(obj.graph, k, { objName: obj.name, color: obj.color, mkId: uid })
+                      s.setScript(obj.id, r.graph, r.variables)
+                    }}
+                  >
+                    <Icon name={`recipe-${k}`} />
+                    <span>
+                      {RECIPES[k].label}
+                      <small>{RECIPES[k].help}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {behaviors.length > 0 && (
+            <>
+              <h4>Motion presets</h4>
+              <div className="palette-list compact">
+                {behaviors.map((k) => (
+                  <button key={k} className="palette-item" disabled={!obj} onClick={() => obj && s.setGraph(obj.id, addBehavior(obj.graph, k, uid))}>
+                    <Icon name={k} />
+                    <span>{BEHAVIORS[k].label}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {groups.map((g) => (
             <div key={g.title}>
               <h4>{g.title}</h4>
               <div className="palette-list">
                 {g.types.map((t) => (
                   <button
                     key={t}
-                    className="palette-item block"
+                    className={`palette-item block kind-${NODE_SPECS[t].kind}`}
                     disabled={!obj}
                     draggable={!!obj}
                     onDragStart={(e) => {
@@ -122,7 +206,11 @@ export function ScriptingApp(): JSX.Element {
               </div>
             </div>
           ))}
-          <p className="hint palette-tip">Connect a block's right dot to another block's left dot. Select a block or wire and press Delete to remove it.</p>
+          {q && recipes.length + behaviors.length + groups.length === 0 && <p className="hint">No blocks match “{query}”.</p>}
+          <p className="hint palette-tip">
+            Thick wires decide what happens next: from an event's <em>Then</em> to an action. Thin wires carry
+            values. Select a block or wire and press Delete to remove it.
+          </p>
         </aside>
       </div>
     </div>

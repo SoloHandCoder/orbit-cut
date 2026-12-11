@@ -5,9 +5,10 @@ import { audio } from './audio/engine'
 import { removeKeyAt, sampleTrack, setKey, moveKey as moveK, TIME_EPS } from './core/tracks'
 import { uid } from './core/ids'
 import { evaluateObject } from './core/evaluate'
+import { setSimInput } from './core/sim'
 import { fromTemplate, type TemplateId } from './core/templates'
 import { contentEnd, growDuration, MAX_DURATION } from './core/timeline'
-import type { AnimProp, AudioClip, Ease, Finish, FontAsset, ImageAsset, NodeGraph, ObjectKind, Project, SceneObject, SoundAsset, TextStyle } from './core/types'
+import type { AnimProp, AudioClip, Ease, Finish, FontAsset, ImageAsset, NodeGraph, ObjectKind, Project, SceneObject, SoundAsset, TextStyle, Variable } from './core/types'
 
 export type SettingsSection = 'updates' | 'general' | 'editor' | 'export' | 'performance' | 'shortcuts' | 'about'
 export type GizmoMode = 'translate' | 'rotate' | 'scale'
@@ -77,6 +78,9 @@ interface State {
   moveKey: (sel: KeySel, t: number) => void
   deleteKey: (sel: KeySel) => void
   setGraph: (id: string, g: NodeGraph, history?: boolean) => void
+  setVariables: (vars: Variable[], history?: boolean) => void
+  /** Graph and new variables in one undo step (used by recipes). */
+  setScript: (id: string, g: NodeGraph, addVars: Variable[]) => void
   setTime: (t: number) => void
   setDuration: (d: number, history?: boolean) => void
   /** Set the video length to end right where the last keyframe or clip ends. */
@@ -423,6 +427,13 @@ export const useStore = create<State>()((set, get) => ({
   },
 
   setGraph: (id, g, history = true) => get().updateObject(id, (o) => ({ ...o, graph: g }), history),
+  setVariables: (vars, history = true) => get().edit((p) => ({ ...p, variables: vars }), history),
+  setScript: (id, g, addVars) =>
+    get().edit((p) => ({
+      ...p,
+      variables: [...(p.variables ?? []), ...addVars],
+      objects: p.objects.map((o) => (o.id === id ? { ...o, graph: g } : o))
+    })),
 
   // The playhead can go past the end of the video: the timeline is open-ended.
   setTime: (t) => set({ time: Math.min(Math.max(0, t), MAX_DURATION) }),
@@ -486,6 +497,12 @@ export const useStore = create<State>()((set, get) => ({
     setTimeout(() => get().toast === msg && set({ toast: null }), 2200)
   }
 }))
+
+// Keep the script runtime pointed at the open project, before anything renders it.
+setSimInput(useStore.getState().project)
+useStore.subscribe((s, prev) => {
+  if (s.project !== prev.project) setSimInput(s.project)
+})
 
 /** Current resolved value of a property, including behaviors. */
 export const resolvedProp = (o: SceneObject, prop: AnimProp, t: number): number => evaluateObject(o, t)[prop]

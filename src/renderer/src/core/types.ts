@@ -65,12 +65,35 @@ export interface GEdge {
   target: string
   targetHandle?: string | null
 }
-export interface NodeGraph { nodes: GNode[]; edges: GEdge[] }
+export interface NodeGraph {
+  nodes: GNode[]
+  edges: GEdge[]
+  /** Switched off in the scripting window: the blocks stay but do nothing. */
+  disabled?: boolean
+}
+
+/** A value a script can keep and change over time. Shared by every object's script. */
+export type VarType = 'number' | 'bool' | 'color'
+export interface Variable {
+  id: string
+  name: string
+  type: VarType
+  /** Value at 0s: a number (bools are 0 or 1) or a #rrggbb color. */
+  initial: number | string
+}
 
 export type GNodeType =
   | 'time' | 'number' | 'add' | 'multiply' | 'sin'
   | 'spin' | 'bob' | 'pulse' | 'wobble' | 'orbit' | 'output'
   | 'shake' | 'bounce' | 'heartbeat' | 'flicker' | 'sway'
+  // events
+  | 'onStart' | 'everyFrame' | 'everySeconds' | 'atTime' | 'whenTrue'
+  // actions
+  | 'setVar' | 'changeVar' | 'toggleVar' | 'setColorVar' | 'shiftColor' | 'setVisible' | 'ifGate' | 'repeat'
+  // values and logic
+  | 'getVar' | 'bool' | 'compare' | 'and' | 'or' | 'not' | 'subtract' | 'divide' | 'random' | 'color' | 'mixColor'
+  // results
+  | 'colorOut' | 'visibleOut'
 
 export type OutputTarget = AnimProp | 'scale'
 
@@ -125,6 +148,9 @@ export interface Project {
   clips: AudioClip[]
   objects: SceneObject[]
   cameraId: string
+  /** Script variables (missing in files from before 0.6). */
+  variables?: Variable[]
 }
 
-export type Resolved = Record<AnimProp, number> & { visible: boolean }
+/** `color` is set when a script colors the object. */
+export type Resolved = Record<AnimProp, number> & { visible: boolean; color?: string }
