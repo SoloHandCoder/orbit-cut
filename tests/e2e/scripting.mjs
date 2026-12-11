@@ -241,6 +241,52 @@ await shot(sw, '05-count-up')
 check((await graphOf(counter)).nodes.some((n) => n.type === 'ifGate'), 'Count up recipe uses an If block')
 await page.evaluate(() => window.__orbit.getState().setTime(0))
 
+// ---- 9b. Right-click the canvas to search for blocks
+{
+  const before = (await graphOf(counter)).nodes.length
+  const pane = await sw.locator('.react-flow__pane').boundingBox()
+  const px = pane.x + pane.width * 0.2, py = pane.y + pane.height * 0.7
+  await sw.mouse.click(px, py, { button: 'right' })
+  await sw.waitForSelector('.bs-box')
+  await sw.keyboard.type('every')
+  await sw.waitForTimeout(150)
+  await shot(sw, '06-right-click-search')
+  await sw.keyboard.press('Enter')
+  await sw.waitForTimeout(300)
+  let g = await graphOf(counter)
+  const made = g.nodes.find((n) => n.type === 'everySeconds' && !(n.id in {}) ) && g.nodes.length === before + 1
+  check(made, 'right-click, type "every", Enter adds an Every block')
+  const added = g.nodes[g.nodes.length - 1]
+  const box = await sw.locator(`.react-flow__node[data-id="${added.id}"]`).boundingBox()
+  check(box && Math.abs(box.x - px) < 40 && Math.abs(box.y - py) < 40, 'the block lands where you right-clicked')
+  // Drop a wire from its Then output on empty space: the search opens filtered, and the picked block is wired up.
+  const h = await sw.locator(`.react-flow__node[data-id="${added.id}"] .react-flow__handle[data-handleid="then"]`).boundingBox()
+  await sw.mouse.move(h.x + h.width / 2, h.y + h.height / 2)
+  await sw.mouse.down()
+  await sw.mouse.move(h.x + 260, h.y + 30, { steps: 12 })
+  await sw.mouse.up()
+  await sw.waitForSelector('.bs-box', { timeout: 3000 })
+  const offered = await sw.locator('.bs-item').allTextContents()
+  check(offered.length > 0 && !offered.some((t) => /^Add\b|^Compare/.test(t)), `dropping a wire offers only blocks it can run (${offered.length})`)
+  await sw.keyboard.type('hide')
+  await sw.keyboard.press('Enter')
+  await sw.waitForTimeout(300)
+  g = await graphOf(counter)
+  const vis = g.nodes[g.nodes.length - 1]
+  check(g.edges.some((e) => e.source === added.id && e.target === vis.id && e.targetHandle === 'run'), `picked "${vis.type}" and it is wired to the Every block`)
+  // Right-click a block: Duplicate
+  const vb = await sw.locator(`.react-flow__node[data-id="${vis.id}"]`).boundingBox()
+  await sw.mouse.click(vb.x + 20, vb.y + 12, { button: 'right' })
+  await sw.click('.menu >> text=Duplicate')
+  await sw.waitForTimeout(300)
+  check((await graphOf(counter)).nodes.filter((n) => n.type === vis.type).length >= 2, 'right-click a block → Duplicate')
+  await sw.keyboard.press('Control+z')
+  await sw.keyboard.press('Control+z')
+  await sw.keyboard.press('Control+z')
+  await sw.waitForTimeout(300)
+  check((await graphOf(counter)).nodes.length === before, 'undo removes them again')
+}
+
 // ---- 10. Export and check real pixels: the box's color changes each second
 const outFile = join(outDir, 'color.mp4')
 await app.evaluate(({ dialog }, file) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: file }) }, outFile)

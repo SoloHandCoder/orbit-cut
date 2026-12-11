@@ -134,6 +134,7 @@ export interface AudioClip {
 }
 
 export type Aspect = '16:9' | '9:16' | '1:1'
+export type BackgroundFit = 'fill' | 'fit' | 'stretch'
 
 export interface Project {
   version: 1
@@ -148,6 +149,12 @@ export interface Project {
   clips: AudioClip[]
   objects: SceneObject[]
   cameraId: string
+  /** A picture behind everything (an id in `images`); the background color shows around it. */
+  backgroundImageId?: string
+  /** fill: covers the frame, cropping; fit: shows the whole picture; stretch: fills it exactly. */
+  backgroundFit?: BackgroundFit
+  /** 0 = as is, 1 = black. */
+  backgroundDim?: number
   /** Script variables (missing in files from before 0.6). */
   variables?: Variable[]
 }

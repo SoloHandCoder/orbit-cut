@@ -1,6 +1,6 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls, TransformControls, Grid } from '@react-three/drei'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { useStore } from '../store'
 import { evaluateObject } from '../core/evaluate'
@@ -12,6 +12,7 @@ import { objectMenu, sceneMenu } from '../ui/sceneMenus'
 import { applyAll } from './registry'
 import { ASPECT_RATIO } from './applyTransform'
 import { setExportContext } from './exporter'
+import { backgroundTexture, onBackgroundLoaded } from './background'
 import { playbackTick } from '../audio/playback'
 import { useSettings } from '../appSettings'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
@@ -205,10 +206,27 @@ function Gizmo(): JSX.Element | null {
   )
 }
 
+/** Background color, or the background picture composed for this view's shape. */
+function SceneBackground(): JSX.Element | null {
+  const bg = useStore((s) => s.project.background)
+  const imageId = useStore((s) => s.project.backgroundImageId)
+  const asset = useStore((s) => (s.project.backgroundImageId ? s.project.images[s.project.backgroundImageId] : undefined))
+  const fit = useStore((s) => s.project.backgroundFit)
+  const dim = useStore((s) => s.project.backgroundDim)
+  const { scene, size, invalidate } = useThree()
+  const [loaded, bump] = useReducer((x: number) => x + 1, 0)
+  useEffect(() => onBackgroundLoaded(bump), [])
+  useEffect(() => {
+    const tex = backgroundTexture(useStore.getState().project, size.width / Math.max(1, size.height))
+    scene.background = tex ?? new THREE.Color(bg)
+    invalidate()
+  }, [bg, imageId, asset, fit, dim, size.width, size.height, loaded, scene, invalidate])
+  return null
+}
+
 export function Viewport(): JSX.Element {
   const view = useStore((s) => s.view)
   const aspect = useStore((s) => s.project.aspect)
-  const bg = useStore((s) => s.project.background)
   const exporting = useStore((s) => s.exporting)
   const set = useStore((s) => s.set)
   const showGrid = useSettings((s) => s.settings.showGrid)
@@ -252,7 +270,7 @@ export function Viewport(): JSX.Element {
           onPointerMissed={(e) => e.button === 0 && set({ selectedId: null })}
           onCreated={({ raycaster }) => raycaster.layers.enableAll()}
         >
-          <color attach="background" args={[bg]} />
+          <SceneBackground />
           <ambientLight intensity={0.7} />
           <directionalLight position={[5, 8, 6]} intensity={2.2} />
           <directionalLight position={[-6, 3, -4]} intensity={0.6} color="#9db4ff" />

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   ReactFlow, Background, Handle, Position, useReactFlow, MiniMap, Panel,
   type Node, type Edge, type NodeChangeset, type EdgeChangeset, type Connection, type NodeProps
@@ -8,6 +8,8 @@ import { NODE_SPECS, freeSpot, isFlowHandle, type Val } from '../core/graph'
 import { uid } from '../core/ids'
 import { ANIM_PROPS, PROP_LABELS, type GNode, type GNodeType, type NodeGraph, type Variable, type VarType } from '../core/types'
 import { Icon } from '../ui/icons'
+import { Menu, type MenuItem } from '../ui/Menu'
+import { BlockSearch, type WireEnd } from './BlockSearch'
 
 export const DRAG_TYPE = 'application/x-orbit-node'
 
@@ -223,6 +225,10 @@ export function NodeCanvas({ objId, graph, values, setGraph, onReady, variables,
   const rf = useReactFlow()
   const [nodes, setNodes] = useState<Node[]>([])
   const [edges, setEdges] = useState<Edge[]>([])
+  /** Block search, opened by right-click, Shift+A, or dropping a wire on empty space. */
+  const [search, setSearch] = useState<{ x: number; y: number; at: { x: number; y: number }; from: WireEnd | null } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  const mouse = useRef({ x: 0, y: 0 })
 
   useEffect(() => {
     setNodes((prev) => {
@@ -291,6 +297,73 @@ export function NodeCanvas({ objId, graph, values, setGraph, onReady, variables,
     setGraph(objId, { ...graph, edges: graph.edges.filter((e) => next.some((n) => n.id === e.id)) })
   }, [edges, graph, objId, setGraph])
 
+  const openSearch = useCallback((x: number, y: number, from: WireEnd | null = null) => {
+    setMenu(null)
+    setSearch({ x, y, at: rf.screenToFlowPosition({ x, y }), from })
+  }, [rf])
+
+  /** Adds a block where the search was opened, wired to the dropped wire if there was one. */
+  const pick = useCallback((type: GNodeType) => {
+    if (!search) return
+    const spec = NODE_SPECS[type]
+    const n: GNode = { id: uid('n'), type, position: { x: search.at.x - 20, y: search.at.y - 20 }, data: { ...spec.fields } }
+    let edges = graph.edges
+    const f = search.from
+    if (f) {
+      if (f.side === 'source') {
+        const targetHandle = f.flow ? 'run' : (spec.inputs.find((h) => h !== 't') ?? spec.inputs[0])
+        if (targetHandle) edges = [...edges, { id: uid('e'), source: f.nodeId, sourceHandle: f.handleId, target: n.id, targetHandle }]
+      } else {
+        const sourceHandle = f.flow ? spec.flowOuts?.[0] : spec.outputs[0]
+        // A value input takes one wire.
+        if (!f.flow) edges = edges.filter((e) => !(e.target === f.nodeId && e.targetHandle === f.handleId))
+        // A block dropped to the left of its wire's end should sit left of it.
+        n.position.x -= 230
+        if (sourceHandle) edges = [...edges, { id: uid('e'), source: n.id, sourceHandle, target: f.nodeId, targetHandle: f.handleId }]
+      }
+    }
+    setGraph(objId, { ...graph, nodes: [...graph.nodes, n], edges })
+    setSearch(null)
+  }, [search, graph, objId, setGraph])
+
+  const nodeMenu = useCallback((id: string): MenuItem[] => [
+    { label: 'Duplicate', icon: 'copy', shortcut: 'Ctrl+D', onSelect: () => duplicate([id]) },
+    { label: 'Delete', icon: 'trash', shortcut: 'Del', danger: true, onSelect: () => setGraph(objId, { ...graph, nodes: graph.nodes.filter((n) => n.id !== id), edges: graph.edges.filter((e) => e.source !== id && e.target !== id) }) },
+    { kind: 'separator' },
+    { label: 'Add a block here…', icon: 'search', shortcut: 'Shift+A', onSelect: () => openSearch(mouse.current.x, mouse.current.y) }
+  ], [graph, objId, setGraph, openSearch])
+
+  /** Copies blocks (and the wires between them) a little down and to the right. */
+  const duplicate = (ids: string[]): void => {
+    const map = new Map(ids.map((id) => [id, uid('n')]))
+    const copies = graph.nodes.filter((n) => map.has(n.id)).map((n) => ({ ...n, id: map.get(n.id)!, position: { x: n.position.x + 40, y: n.position.y + 40 }, data: { ...n.data } }))
+    const wires = graph.edges.filter((e) => map.has(e.source) && map.has(e.target)).map((e) => ({ ...e, id: uid('e'), source: map.get(e.source)!, target: map.get(e.target)! }))
+    setGraph(objId, { ...graph, nodes: [...graph.nodes, ...copies], edges: [...graph.edges, ...wires] })
+    setNodes((ns) => ns.map((n) => ({ ...n, selected: false })))
+  }
+
+  // Shift+A opens the search at the mouse (as in Blender); Ctrl+D duplicates the selected blocks.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const tag = (e.target as HTMLElement).tagName
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || search) return
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault()
+        const el = document.querySelector('.react-flow')?.getBoundingClientRect()
+        const inside = el && mouse.current.x > el.left && mouse.current.x < el.right && mouse.current.y > el.top && mouse.current.y < el.bottom
+        openSearch(inside ? mouse.current.x : (el ? el.left + el.width / 2 : 200), inside ? mouse.current.y : (el ? el.top + el.height / 3 : 200))
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        const sel = nodes.filter((n) => n.selected).map((n) => n.id)
+        if (sel.length) {
+          e.preventDefault()
+          duplicate(sel)
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
   const typeOf = useCallback((id: string) => graph.nodes.find((n) => n.id === id)?.type, [graph])
   /** Do-next wires only go into Run; value wires only into value inputs. */
   const isValidConnection = useCallback((c: Connection | Edge) => {
@@ -315,6 +388,7 @@ export function NodeCanvas({ objId, graph, values, setGraph, onReady, variables,
   return (
     <GraphCtx.Provider value={{ graph, values, update, variables, objects, selfName, newVariable }}>
       <div
+        onPointerMove={(e) => (mouse.current = { x: e.clientX, y: e.clientY })}
         className="canvas"
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes(DRAG_TYPE)) {
@@ -338,6 +412,25 @@ export function NodeCanvas({ objId, graph, values, setGraph, onReady, variables,
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
           isValidConnection={isValidConnection}
+          onPaneContextMenu={(e) => {
+            e.preventDefault()
+            openSearch(e.clientX, e.clientY)
+          }}
+          onNodeContextMenu={(e, n) => {
+            e.preventDefault()
+            setSearch(null)
+            setMenu({ x: e.clientX, y: e.clientY, items: nodeMenu(n.id) })
+          }}
+          onConnectEnd={(e, st) => {
+            // Dropping a wire on empty space offers the blocks that can take it.
+            if (st.isValid || !st.fromHandle || st.toHandle) return
+            const ev = 'changedTouches' in e ? e.changedTouches[0] : e
+            const type = typeOf(st.fromHandle.nodeId)
+            if (!type) return
+            const side = st.fromHandle.type
+            const handleId = st.fromHandle.id ?? (side === 'source' ? NODE_SPECS[type].outputs[0] : NODE_SPECS[type].inputs[0])
+            openSearch(ev.clientX, ev.clientY, { nodeId: st.fromHandle.nodeId, handleId, side, flow: isFlowHandle(type, handleId, side) })
+          }}
           defaultEdgeOptions={{ type: 'default' }}
           deleteKeyCode={['Delete', 'Backspace']}
           minZoom={0.3}
@@ -356,6 +449,8 @@ export function NodeCanvas({ objId, graph, values, setGraph, onReady, variables,
           {graph.nodes.length > 6 && <MiniMap pannable zoomable maskColor="#16171bcc" nodeColor="#3a3b45" style={{ width: 150, height: 96 }} />}
         </ReactFlow>
       </div>
+      {search && <BlockSearch x={search.x} y={search.y} from={search.from} onPick={pick} onClose={() => setSearch(null)} />}
+      {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </GraphCtx.Provider>
   )
 }

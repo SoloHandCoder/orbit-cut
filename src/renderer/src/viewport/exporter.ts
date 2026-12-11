@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { sceneCamera } from './SceneObjects'
 import { applyAll } from './registry'
+import { backgroundTexture } from './background'
+import { useStore } from '../store'
 import type { Aspect } from '../core/types'
 
 let ctx: { gl: THREE.WebGLRenderer; scene: THREE.Scene } | null = null
@@ -40,6 +42,9 @@ export async function renderFrames(job: ExportJob): Promise<boolean> {
   cam.layers.set(0)
   const pixels = new Uint8Array(width * height * 4)
   const prevTarget = gl.getRenderTarget()
+  const prevBackground = scene.background
+  const project = useStore.getState().project
+  const background = backgroundTexture(project, width / height) ?? new THREE.Color(project.background)
   try {
     for (let i = 0; i < total; i++) {
       if (job.shouldStop()) return false
@@ -49,6 +54,8 @@ export async function renderFrames(job: ExportJob): Promise<boolean> {
       cam.layers.set(0)
       cam.aspect = width / height
       cam.updateProjectionMatrix()
+      // The background picture is composed for the video's shape, not the editor's.
+      scene.background = background
       gl.setRenderTarget(target)
       gl.clear()
       gl.render(scene, cam)
@@ -58,6 +65,7 @@ export async function renderFrames(job: ExportJob): Promise<boolean> {
     return true
   } finally {
     gl.setRenderTarget(prevTarget)
+    scene.background = prevBackground
     target.dispose()
   }
 }

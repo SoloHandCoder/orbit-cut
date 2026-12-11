@@ -59,6 +59,8 @@ interface State {
   focusSelected: () => void
   focusNonce: number
   addImages: (imgs: { name: string; dataUrl: string }[]) => Promise<void>
+  /** Puts a picture behind the scene, or removes it with null. */
+  setBackgroundImage: (img: { name: string; dataUrl: string } | null) => Promise<void>
   addText: () => void
   updateText: (id: string, patch: Partial<TextStyle>, history?: boolean) => void
   addFont: (f: { name: string; dataUrl: string }) => string
@@ -288,6 +290,26 @@ export const useStore = create<State>()((set, get) => ({
       objects: [...p.objects, ...objs]
     }))
     set({ selectedId: objs[objs.length - 1].id })
+  },
+
+  setBackgroundImage: async (img) => {
+    if (!img) {
+      get().edit((p) => {
+        const id = p.backgroundImageId
+        const used = id && p.objects.some((o) => o.imageId === id)
+        const images = { ...p.images }
+        if (id && !used) delete images[id]
+        return { ...p, images, backgroundImageId: undefined }
+      })
+      return
+    }
+    const asset: ImageAsset = { id: uid('img'), name: img.name, dataUrl: img.dataUrl, ...(await loadImageSize(img.dataUrl)) }
+    get().edit((p) => {
+      const images = { ...p.images, [asset.id]: asset }
+      const old = p.backgroundImageId
+      if (old && !p.objects.some((o) => o.imageId === old)) delete images[old]
+      return { ...p, images, backgroundImageId: asset.id }
+    })
   },
 
   addText: () => {

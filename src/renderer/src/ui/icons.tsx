@@ -3,6 +3,8 @@ import type { ObjectKind } from '../core/types'
 
 /** Small stroke icon set, 16px grid, drawn for Orbit Cut. */
 const P: Record<string, string> = {
+  search: 'M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM10.3 10.3l3.2 3.2',
+
   'onStart': 'M5 3l8 5-8 5V3z',
   'everyFrame': 'M2.5 4.5h11v7h-11zM5 4.5v7M8 4.5v7M11 4.5v7',
   'everySeconds': 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3l2 1.5',

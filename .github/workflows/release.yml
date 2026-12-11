@@ -73,9 +73,15 @@ jobs:
           set -eo pipefail
           FILES="dist/Orbit-Cut-Setup-$VERSION.exe dist/Orbit-Cut-Setup-$VERSION.exe.blockmap dist/latest.yml"
           if gh release view "v$VERSION" >/dev/null 2>&1; then
+            [ -f "docs/releases/v$VERSION.md" ] && gh release edit "v$VERSION" --notes-file "docs/releases/v$VERSION.md"
             gh release upload "v$VERSION" $FILES --clobber 2>&1 | tee publish.log || { tail -c 2000 publish.log | tr '\n' ' ' | sed 's/^/::error title=publish::/'; exit 1; }
           else
+            NOTES="docs/releases/v$VERSION.md"
+            if [ ! -f "$NOTES" ]; then
+              NOTES=release-notes.md
+              echo "Download **Orbit-Cut-Setup-$VERSION.exe** below and run it. Installed copies update themselves." > "$NOTES"
+            fi
             gh release create "v$VERSION" $FILES --target "$GITHUB_SHA" --title "Orbit Cut $VERSION" \
-              --notes "Download **Orbit-Cut-Setup-$VERSION.exe** below and run it. Installed copies update themselves." 2>&1 | tee publish.log \
+              --notes-file "$NOTES" 2>&1 | tee publish.log \
               || { tail -c 2000 publish.log | tr '\n' ' ' | sed 's/^/::error title=publish::/'; exit 1; }
           fi

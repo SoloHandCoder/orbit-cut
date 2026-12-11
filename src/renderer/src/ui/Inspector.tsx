@@ -1,7 +1,7 @@
 import { useStore } from '../store'
 import { evaluateObject } from '../core/evaluate'
 import { TIME_EPS } from '../core/tracks'
-import { isShape, PROP_LABELS, type AnimProp, type Aspect, type Finish, type SceneObject } from '../core/types'
+import { isShape, PROP_LABELS, type AnimProp, type Aspect, type BackgroundFit, type Finish, type SceneObject } from '../core/types'
 import { MAX_DURATION } from '../core/timeline'
 
 const FINISHES: [Finish, string][] = [['matte', 'Matte'], ['glossy', 'Glossy'], ['metal', 'Metal'], ['glow', 'Glow'], ['wire', 'Wire']]
@@ -67,6 +67,7 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
           </div>
         </div>
       ))}
+      {isCam && <BackgroundControls />}
       {isCam && (
         <div className="prop-group">
           <label>Aim at object</label>
@@ -108,6 +109,62 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
   )
 }
 
+const FITS: [BackgroundFit, string, string][] = [
+  ['fill', 'Fill', 'Covers the whole frame; the edges may be cropped'],
+  ['fit', 'Fit', 'Shows the whole picture; the color fills the rest'],
+  ['stretch', 'Stretch', 'Fills the frame exactly, squashing the picture if needed']
+]
+
+/** Background color and picture. Shown for the camera and on the Project panel. */
+function BackgroundControls(): JSX.Element {
+  const bg = useStore((s) => s.project.background)
+  const asset = useStore((s) => (s.project.backgroundImageId ? s.project.images[s.project.backgroundImageId] : undefined))
+  const fit = useStore((s) => s.project.backgroundFit ?? 'fill')
+  const dim = useStore((s) => s.project.backgroundDim ?? 0)
+  const { edit, setBackgroundImage, beginEdit } = useStore.getState()
+  const pick = async (): Promise<void> => {
+    const [img] = await window.api.importImages()
+    if (img) await setBackgroundImage(img)
+  }
+  return (
+    <div className="prop-group bg-controls">
+      <label>Background</label>
+      <div className="bg-row">
+        <input type="color" aria-label="Background color" title="Background color" value={bg} onChange={(e) => edit((x) => ({ ...x, background: e.target.value }), false)} />
+        <span className="muted">{asset ? 'Color around the picture' : 'Color'}</span>
+      </div>
+      {asset ? (
+        <>
+          <div className="bg-picture">
+            <img src={asset.dataUrl} alt="" />
+            <span className="bg-name" title={asset.name}>{asset.name}</span>
+          </div>
+          <div className="bg-actions">
+            <button className="tb-btn" onClick={pick}><Icon name="image" size={14} /> Replace…</button>
+            <button className="tb-btn" onClick={() => setBackgroundImage(null)}><Icon name="trash" size={14} /> Remove</button>
+          </div>
+          <div className="seg small" role="radiogroup" aria-label="How the picture fits">
+            {FITS.map(([f, label, help]) => (
+              <button key={f} role="radio" aria-checked={fit === f} className={fit === f ? 'on' : ''} title={help} onClick={() => edit((x) => ({ ...x, backgroundFit: f }))}>{label}</button>
+            ))}
+          </div>
+          <div className="bg-row">
+            <span className="muted">Darken</span>
+            <input
+              type="range" min={0} max={0.9} step={0.05} value={dim} aria-label="Darken the picture"
+              onPointerDown={beginEdit}
+              onChange={(e) => edit((x) => ({ ...x, backgroundDim: +e.target.value }), false)}
+            />
+            <span className="muted num">{Math.round(dim * 100)}%</span>
+          </div>
+        </>
+      ) : (
+        <button className="tb-btn wide" onClick={pick}><Icon name="image" size={14} /> Import background picture…</button>
+      )}
+    </div>
+  )
+}
+
 function ProjectSettings(): JSX.Element {
   const p = useStore((s) => s.project)
   const edit = useStore((s) => s.edit)
@@ -132,10 +189,7 @@ function ProjectSettings(): JSX.Element {
           ))}
         </div>
       </div>
-      <div className="prop-group">
-        <label>Background</label>
-        <input type="color" value={p.background} onChange={(e) => edit((x) => ({ ...x, background: e.target.value }), false)} />
-      </div>
+      <BackgroundControls />
       <p className="hint">Select something in the scene to edit and animate it. Switch to Camera view to see exactly what will be exported.</p>
     </>
   )

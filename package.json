@@ -1,7 +1,7 @@
 {
   "name": "orbit-cut",
   "productName": "Orbit Cut",
-  "version": "0.6.0",
+  "version": "0.6.5",
   "private": true,
   "description": "Simple 3D animation editor: image panels, camera moves, speed curves, transitions, MP4 export.",
   "main": "./out/main/index.js",

@@ -127,8 +127,8 @@ export function ScriptingApp(): JSX.Element {
                 <div className="canvas-empty">
                   <p><strong>{obj.name}</strong> has no blocks yet.</p>
                   <p className="hint">
-                    Pick a recipe on the right to see how it works, or start with an <strong>Event</strong> block
-                    (On start, Every few seconds…) and wire its <em>Then</em> dot to an action.
+                    <strong>Right-click</strong> to search for a block, or pick a recipe on the right. Start with an
+                    <strong> Event</strong> (On start, Every few seconds…) and wire its <em>Then</em> arrow to an action.
                   </p>
                 </div>
               )}
@@ -208,8 +208,8 @@ export function ScriptingApp(): JSX.Element {
           ))}
           {q && recipes.length + behaviors.length + groups.length === 0 && <p className="hint">No blocks match “{query}”.</p>}
           <p className="hint palette-tip">
-            Thick wires decide what happens next: from an event's <em>Then</em> to an action. Thin wires carry
-            values. Select a block or wire and press Delete to remove it.
+            Right-click the canvas (or press Shift+A) to search for a block. Drop a wire on empty space to add a
+            block already connected to it. Thick wires decide what happens next; thin wires carry values.
           </p>
         </aside>
       </div>

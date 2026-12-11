@@ -51,6 +51,12 @@ exactly what gets exported.
 
 <img src="docs/media/camera-view.png" alt="Camera view showing the exact frame that will be exported">
 
+**Background:** click the camera to set the background color or import a background picture. Pick
+**Fill** (covers the frame), **Fit** (the whole picture, with the color around it) or **Stretch**, and
+**Darken** it so things in front stand out. It's in Project settings too, and it's exported with the video.
+
+<img src="docs/media/camera-background.png" alt="Camera selected, with a sunset background picture behind a city panel and a title">
+
 ### Timeline with no end
 The timeline keeps going as far as you scroll. Keyframes or audio placed past the end make the video
 longer on their own. Drag the **End** marker to trim it (the part after the end is shaded and not
@@ -106,6 +112,9 @@ Every block shows its live value at the playhead.
   it while a check is true.
 - **Recipes** to start from: change color every second, blink on and off, appear at 2s, count up and grow,
   switch on and off. They're also in the Motion tab and the right-click menu.
+- **Right-click the canvas** (or press **Shift+A**) to search for a block and drop it right there.
+  Drag a wire out and let go on empty space to get only the blocks that fit that wire, already
+  connected. Right-click a block to duplicate or delete it.
 - Switch a whole script off and on to compare, find blocks with the search box, and press **Fit all** to
   see everything.
 
@@ -115,6 +124,8 @@ always match.
 <img src="docs/media/scripting-events.png" alt="Count up recipe: Every few seconds, If, Compare and a Box count variable">
 
 <img src="docs/media/scripting-color.png" alt="A color variable that shifts hue every second, wired to Set color">
+
+<img src="docs/media/block-search.png" alt="Right-click search in the scripting window, filtered to color blocks">
 
 ### MP4 export
 16:9, 9:16 or 1:1 at 720p, 1080p or 4K, and 24, 30 or 60 fps. Every frame is rendered in full and
@@ -171,6 +182,8 @@ Open with the gear in the toolbar or Ctrl+,.
 | Ctrl+D | Duplicate |
 | Ctrl+E | Export |
 | Ctrl+K | Open the scripting window |
+| Shift+A | Search for a block (scripting window) |
+| Ctrl+D | Duplicate selected blocks (scripting window) |
 
 Drag any number field sideways to scrub it (Shift is fine, Ctrl is coarse).
 
@@ -202,6 +215,12 @@ Right-click menus, shapes, copy/paste and the open-ended timeline:
 node tests/e2e/editing.mjs ./out-e2e-editing
 ```
 
+Camera background color and picture (Fill, Fit, Stretch, Darken; checked in exported pixels):
+
+```bash
+node tests/e2e/background.mjs ./out-e2e-background
+```
+
 Scripting with events, variables, logic and colors (checks the exported video's pixels too):
 
 ```bash
@@ -217,11 +236,12 @@ node scripts/readme-media-shapes.mjs docs/media
 
 ## Releasing
 
-1. Bump `version` in `package.json` (for example `npm version patch --no-git-tag-version`).
-2. Commit and push to `main`.
-3. The **Release** workflow sees the new version, builds `Orbit-Cut-Setup-<version>.exe` on Windows and
+1. Bump `version` in `package.json`: by 0.0.5 for a big update, 0.0.1 for a small one.
+2. Write the release notes in `docs/releases/v<version>.md`, with screenshots in `docs/releases/v<version>/`.
+3. Commit and push to `main`.
+4. The **Release** workflow sees the new version, builds `Orbit-Cut-Setup-<version>.exe` on Windows and
    publishes it as release `v<version>`, creating the tag for you. Installed copies pick the update up
-   automatically and offer to restart.
+   automatically and offer to restart. The notes file becomes the release's description.
 
 ## Repo rules
 
