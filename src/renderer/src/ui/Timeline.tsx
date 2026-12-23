@@ -4,7 +4,7 @@ import { useSettings } from '../appSettings'
 import { useStore, type KeySel } from '../store'
 import { PROP_LABELS, type AnimProp, type SceneObject } from '../core/types'
 import { CurveEditor } from './CurveEditor'
-import { Icon } from './icons'
+import { Icon, KIND_ICON } from './icons'
 import { AudioLanes } from './AudioLanes'
 import { ClipPanel } from './ClipPanel'
 import { contentEnd, MAX_DURATION, rulerLabel, rulerSteps } from '../core/timeline'
@@ -29,6 +29,7 @@ export function Timeline(): JSX.Element {
   const [reach, setReach] = useState(0) // extra seconds revealed by scrolling right
   const [viewW, setViewW] = useState(1000)
   const lane = useRef<HTMLDivElement>(null)
+  const hover = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // Ctrl + scroll zooms the timeline (a native listener so it can stop the page zooming instead).
@@ -172,7 +173,7 @@ export function Timeline(): JSX.Element {
           <button className="icon-btn" onClick={() => { set({ playing: false }); setTime(0) }} title="Back to start (Home)"><Icon name="start" /></button>
           <button className="icon-btn play" onClick={() => set({ playing: !playing })} title="Play or pause (Space)"><Icon name={playing ? 'pause' : 'play'} /></button>
           <span className={`timecode ${time > dur + 1e-6 ? 'past' : ''}`} title={time > dur + 1e-6 ? 'The playhead is past the end of the video' : undefined}>
-            {fmt(time)} <span className="muted">/ {fmt(dur)}</span>
+            <span className="tc-now">{fmt(time)}</span> <span className="muted">/ {fmt(dur)}</span>
           </span>
           <label className={`toggle ${autoKey ? 'on' : ''}`} title="When on, changing a value at a new time adds a keyframe automatically">
             <input type="checkbox" checked={autoKey} onChange={(e) => set({ autoKey: e.target.checked })} />
@@ -181,13 +182,31 @@ export function Timeline(): JSX.Element {
           <div className="spacer" />
           <button className="tb-btn" onClick={() => useStore.getState().fitDuration()} title="Make the video end where the last keyframe or clip ends">Fit length</button>
           <button className="tb-btn" onClick={() => setPps(Math.max(4, Math.min(400, (viewW - 60) / Math.max(1, Math.max(dur, contentEnd(project))))))} title="Zoom to show the whole video">Show all</button>
-          <span className="muted">Zoom</span>
-          <input type="range" min={4} max={400} value={pps} onChange={(e) => setPps(+e.target.value)} aria-label="Timeline zoom" />
+          <span className="tl-zoom" title="Zoom (or Ctrl + scroll on the timeline)">
+            <Icon name="search" size={13} />
+            <input type="range" min={4} max={400} value={pps} onChange={(e) => setPps(+e.target.value)} aria-label="Timeline zoom" />
+          </span>
         </div>
         <div className="tl-scroll" ref={scroller}>
           <div className="tl-grid" style={{ width: LABEL_W + width }}>
             <div className="tl-ruler" style={{ paddingLeft: LABEL_W }}>
-              <div className="tl-lane" ref={lane} style={{ width }} onPointerDown={scrub}>
+              <div
+                className="tl-lane"
+                ref={lane}
+                style={{ width }}
+                onPointerDown={scrub}
+                onPointerMove={(e) => {
+                  // A faint line and time under the pointer, so you can see where a click will land.
+                  const h = hover.current
+                  if (!h || (e.target as HTMLElement).closest('.end-marker')) return h && (h.style.opacity = '0')
+                  const t = timeAt(e.clientX)
+                  h.style.left = `${t * pps}px`
+                  h.style.opacity = '1'
+                  h.firstElementChild!.textContent = fmt(t)
+                }}
+                onPointerLeave={() => hover.current && (hover.current.style.opacity = '0')}
+              >
+                <div className="tl-hover" ref={hover} aria-hidden><span /></div>
                 {ticks.map((t) => (
                   <div key={t} className={`tick ${isMajor(t) ? 'major' : ''}`} style={{ left: t * pps }}>
                     {isMajor(t) && <span>{rulerLabel(t)}</span>}
@@ -213,8 +232,10 @@ export function Timeline(): JSX.Element {
                 const times = [...new Set(Object.values(obj.tracks).flatMap((ks) => ks!.map((k) => k.t)))].sort((a, b) => a - b)
                 return (
                   <div key={obj.id} className={`tl-row obj ${isSel ? 'sel' : ''}`}>
-                    <div className="tl-label" style={{ width: LABEL_W }} onClick={() => set({ selectedId: obj.id })}>
-                      {obj.name}
+                    <div className="tl-label" style={{ width: LABEL_W }} onClick={() => set({ selectedId: obj.id })} title={obj.name}>
+                      <Icon name={KIND_ICON[obj.kind]} size={13} className="tl-kind" />
+                      <span className="tl-name">{obj.name}</span>
+                      {times.length > 0 && <span className="tl-count" title={`${times.length} keyframe${times.length === 1 ? '' : 's'}`}>{times.length}</span>}
                     </div>
                     <div className="tl-lane" style={{ width }} onPointerDown={scrub}>
                       {times.length > 1 && <div className="span" style={{ left: times[0] * pps, width: (times[times.length - 1] - times[0]) * pps }} />}
@@ -258,6 +279,14 @@ export function Timeline(): JSX.Element {
                 </div>
               )
             })}
+            {!project.objects.some((o) => Object.keys(o.tracks).length > 0) && (
+              <div className="tl-row hint-row">
+                <div className="tl-label" style={{ width: LABEL_W }} />
+                <div className="tl-lane" style={{ width }}>
+                  <span className="lane-hint"><Icon name="key" size={12} /> No keyframes yet. Click the diamond next to a value, or turn on Auto-key and change something.</span>
+                </div>
+              </div>
+            )}
             <AudioLanes pps={pps} labelW={LABEL_W} width={width} snap={snapFrame} />
             <div className="past-end" style={{ left: LABEL_W + dur * pps }} aria-hidden />
             <div className="playhead" style={{ left: LABEL_W + time * pps }} />
@@ -266,8 +295,15 @@ export function Timeline(): JSX.Element {
       </div>
       {selectedClipId ? <ClipPanel id={selectedClipId} /> : selectedKey ? <CurveEditor sel={selectedKey} /> : (
         <div className="curve-editor empty">
-          <strong>Speed curve</strong>
-          <p className="hint">Click the bar between two keyframes to shape how fast the move goes, like CapCut's curve. Select an object to see its keyframes.</p>
+          <div className="empty-state">
+            <svg width="64" height="40" viewBox="0 0 64 40" aria-hidden className="empty-art">
+              <path d="M4 34 C 26 34, 38 6, 60 6" fill="none" strokeWidth="2" />
+              <rect x="0" y="30" width="8" height="8" rx="1.5" transform="rotate(45 4 34)" />
+              <rect x="56" y="2" width="8" height="8" rx="1.5" transform="rotate(45 60 6)" />
+            </svg>
+            <strong>Speed curve</strong>
+            <p className="hint">Click the bar between two keyframes to shape how fast the move goes, like CapCut's curve. Select an object to see its keyframes.</p>
+          </div>
         </div>
       )}
     </div>

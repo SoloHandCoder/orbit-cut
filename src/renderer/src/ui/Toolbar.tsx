@@ -6,6 +6,7 @@ import { openScripting, toggleFiles } from './dock/panels'
 import { Icon } from './icons'
 import { Menu } from './Menu'
 import { importAndPlace, shapeItems } from './sceneMenus'
+import { openPalette } from './CommandPalette'
 
 export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
   const s = useStore()
@@ -37,10 +38,10 @@ export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
       </div>
 
       <nav className="tb-group" aria-label="File">
-        <button className="icon-btn" onClick={() => s.set({ welcomeOpen: true })} title="Start screen: templates and recent projects"><Icon name="home" /></button>
-        <button className="icon-btn" onClick={s.newFile} title="New project (Ctrl+N)"><Icon name="file" /></button>
-        <button className="icon-btn" onClick={s.open} title="Open project (Ctrl+O)"><Icon name="folder" /></button>
-        <button className="icon-btn" onClick={() => s.save()} title="Save (Ctrl+S)"><Icon name="save" /></button>
+        <button className="icon-btn" onClick={() => s.set({ welcomeOpen: true })} title="Start screen: templates and recent projects" aria-label="Start screen"><Icon name="home" /></button>
+        <button className="icon-btn" onClick={s.newFile} title="New project (Ctrl+N)" aria-label="New project"><Icon name="file" /></button>
+        <button className="icon-btn" onClick={s.open} title="Open project (Ctrl+O)" aria-label="Open project"><Icon name="folder" /></button>
+        <button className="icon-btn" onClick={() => s.save()} title="Save (Ctrl+S)" aria-label="Save"><Icon name="save" /></button>
       </nav>
 
       <nav className="tb-group" aria-label="Add">
@@ -84,7 +85,7 @@ export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
 
       <nav className="tb-group seg" aria-label="Gizmo">
         {([['translate', 'move', 'Move (W)'], ['rotate', 'rotate', 'Rotate (E)'], ['scale', 'scale', 'Scale (R)']] as const).map(([m, icon, tip]) => (
-          <button key={m} className={`icon-btn ${s.gizmo === m ? 'on' : ''}`} onClick={() => s.set({ gizmo: m })} title={tip}><Icon name={icon} /></button>
+          <button key={m} className={`icon-btn ${s.gizmo === m ? 'on' : ''}`} onClick={() => s.set({ gizmo: m })} title={tip} aria-label={tip}><Icon name={icon} /></button>
         ))}
       </nav>
 
@@ -94,8 +95,8 @@ export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
       </nav>
 
       <nav className="tb-group" aria-label="History">
-        <button className="icon-btn" onClick={s.undo} disabled={!s.past.length} title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
-        <button className="icon-btn" onClick={s.redo} disabled={!s.future.length} title="Redo (Ctrl+Shift+Z)"><Icon name="redo" /></button>
+        <button className="icon-btn" onClick={s.undo} disabled={!s.past.length} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
+        <button className="icon-btn" onClick={s.redo} disabled={!s.future.length} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" /></button>
       </nav>
 
       <div className="spacer" />
@@ -103,6 +104,11 @@ export function Toolbar({ onExport }: { onExport: () => void }): JSX.Element {
         {s.project.name}
         {s.dirty && <span className="dirty" title="Unsaved changes" />}
       </div>
+      <button className="tb-search" onClick={openPalette} title="Find any command, object or setting (Ctrl+P)" aria-label="Search commands">
+        <Icon name="search" size={14} />
+        <span className="tb-search-text">Search</span>
+        <kbd>Ctrl P</kbd>
+      </button>
       <button
         className={`tb-btn ${filesShowing ? 'on' : ''}`}
         onClick={toggleFiles}

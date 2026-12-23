@@ -146,6 +146,7 @@ export function Outliner(): JSX.Element {
                 <button
                   className="icon-btn ghost eye"
                   title={o.visible ? 'Hide' : 'Show'}
+                  aria-label={`${o.visible ? 'Hide' : 'Show'} ${o.name}`}
                   onClick={(e) => {
                     e.stopPropagation()
                     updateObject(o.id, (x) => ({ ...x, visible: !x.visible }))
@@ -160,6 +161,7 @@ export function Outliner(): JSX.Element {
       </ul>
       {objects.length <= 1 && (
         <div className="empty-scene">
+          <Icon name="shapes" size={20} />
           <p>Your scene is empty.</p>
           <p className="hint">Drop pictures, videos or 3D models onto the window, or use Import in the toolbar. Each one becomes something you can move around in 3D.</p>
         </div>

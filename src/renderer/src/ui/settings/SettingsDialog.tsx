@@ -9,19 +9,21 @@ import { Choice, Row, Toggle } from './controls'
 import { DEFAULT_LAYOUT, type ThemeId, type VideoEncoder } from '../../../../shared/settings'
 
 /** Theme swatches: what each one's panels and background look like. */
-const THEMES: [ThemeId, string, string, string][] = [
+export const THEMES: [ThemeId, string, string, string][] = [
   ['graphite', 'Graphite', '#16171b', '#24252c'],
   ['midnight', 'Midnight', '#0f1220', '#1c2136'],
   ['studio', 'Studio grey', '#1d1d1d', '#303030'],
   ['black', 'Black', '#000000', '#151517'],
-  ['light', 'Light', '#e9e9ee', '#ffffff']
+  ['dusk', 'Dusk', '#1a1716', '#2d2825'],
+  ['light', 'Light', '#e9e9ee', '#ffffff'],
+  ['paper', 'Paper', '#ebe6dc', '#fffdf9']
 ]
 const ACCENTS: [string, string][] = [
   ['#9d7bff', 'Violet'], ['#6f8cff', 'Blue'], ['#3fc6e8', 'Cyan'], ['#35c48d', 'Green'],
   ['#f2b03d', 'Amber'], ['#ff8a4c', 'Orange'], ['#ff6b9a', 'Pink'], ['#ef5a5a', 'Red']
 ]
 
-const SECTIONS: [SettingsSection, string, string][] = [
+export const SECTIONS: [SettingsSection, string, string][] = [
   ['updates', 'Updates', 'refresh'],
   ['general', 'General', 'sliders'],
   ['appearance', 'Appearance', 'color'],
@@ -174,7 +176,7 @@ function AppearanceSection(): JSX.Element {
   const { settings, update } = useSettings()
   return (
     <>
-      <Row label="Theme" hint="The colors of panels and backgrounds. Your videos aren't affected.">
+      <Row stack label="Theme" hint="The colors of panels and backgrounds. Your videos aren't affected.">
         <div className="theme-picks" role="radiogroup" aria-label="Theme">
           {THEMES.map(([id, label, bg, panel]) => (
             <button key={id} role="radio" aria-checked={settings.theme === id} className={`theme-pick ${settings.theme === id ? 'on' : ''}`} onClick={() => update({ theme: id })}>

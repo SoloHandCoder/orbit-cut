@@ -14,7 +14,7 @@ export const SHORTCUTS: { group: string; plain?: boolean; items: [string, string
   },
   {
     group: 'View and windows',
-    items: [['C', 'Free view or camera view'], ['F', 'Focus on the selection'], ['Ctrl+K', 'Scripting window'], ['Ctrl+,', 'Settings'], ['?', 'This list']]
+    items: [['Ctrl+P', 'Find any command'], ['C', 'Free view or camera view'], ['F', 'Focus on the selection'], ['Ctrl+K', 'Scripting window'], ['Ctrl+L', 'Project files'], ['Ctrl+,', 'Settings'], ['Ctrl+= / Ctrl+-', 'Bigger or smaller interface'], ['?', 'This list']]
   },
   {
     group: 'Files',

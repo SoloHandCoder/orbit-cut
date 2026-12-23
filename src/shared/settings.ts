@@ -2,7 +2,7 @@
 export type PreviewQuality = 'full' | 'balanced' | 'fast'
 export type ExportRes = '720p' | '1080p' | '4K'
 
-export type ThemeId = 'graphite' | 'midnight' | 'studio' | 'black' | 'light'
+export type ThemeId = 'graphite' | 'midnight' | 'studio' | 'black' | 'dusk' | 'light' | 'paper'
 export type VideoEncoder = 'auto' | 'cpu' | 'nvidia' | 'intel' | 'amd'
 export type PanelId = 'files' | 'outliner' | 'inspector' | 'timeline' | 'scripting'
 export type DockArea = 'left' | 'right' | 'bottom' | 'center'
@@ -162,7 +162,7 @@ export function normalizeSettings(raw: unknown): Settings {
     hardwareAcceleration: pick(r.hardwareAcceleration, isBool, d.hardwareAcceleration),
     videoEncoder: pick(r.videoEncoder, oneOf('auto', 'cpu', 'nvidia', 'intel', 'amd'), d.videoEncoder),
     showFps: pick(r.showFps, isBool, d.showFps),
-    theme: pick(r.theme, oneOf('graphite', 'midnight', 'studio', 'black', 'light'), d.theme),
+    theme: pick(r.theme, oneOf('graphite', 'midnight', 'studio', 'black', 'dusk', 'light', 'paper'), d.theme),
     accent: pick(r.accent, isHex, d.accent),
     uiScale: pick(r.uiScale, (x) => isNum(x) && (x as number) >= 0.8 && (x as number) <= 1.5, d.uiScale),
     reduceMotion: pick(r.reduceMotion, isBool, d.reduceMotion),

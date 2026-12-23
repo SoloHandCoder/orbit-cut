@@ -101,6 +101,7 @@ export function AudioLanes({ pps, labelW, width, snap }: { pps: number; labelW: 
               <button
                 className="icon-btn ghost"
                 title={c.muted ? 'Unmute' : 'Mute'}
+                aria-label={c.muted ? 'Unmute' : 'Mute'}
                 onClick={(e) => {
                   e.stopPropagation()
                   updateClip(c.id, { muted: !c.muted })
@@ -113,6 +114,7 @@ export function AudioLanes({ pps, labelW, width, snap }: { pps: number; labelW: 
             <div className="tl-lane" style={{ width }}>
               <div className={`clip ${selected === c.id ? 'sel' : ''} ${c.muted ? 'muted' : ''}`} style={{ left: c.start * pps, width: Math.max(4, w) }} onPointerDown={drag(c, 'move')} title="Drag to move. Drag the edges to trim.">
                 {snd && <Waveform sound={snd} clip={c} width={w} />}
+                {w > 70 && <span className="clip-title">{snd?.name ?? 'Missing sound'}</span>}
                 {c.fadeIn > 0 && <div className="fade in" style={{ width: c.fadeIn * pps }} />}
                 {c.fadeOut > 0 && <div className="fade out" style={{ width: c.fadeOut * pps }} />}
                 <div className="trim left" onPointerDown={drag(c, 'left')} />

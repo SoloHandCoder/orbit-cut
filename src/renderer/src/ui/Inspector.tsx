@@ -15,6 +15,7 @@ import { TextControls } from './TextControls'
 import { Icon, KIND_ICON } from './icons'
 import { ColorField } from './ColorField'
 import { EffectsPanel } from './EffectsPanel'
+import { Section } from './Section'
 
 const GROUPS: { title: string; props: AnimProp[]; step: number; camera?: boolean; object?: boolean; text?: boolean }[] = [
   { title: 'Text reveal', props: ['reveal'], step: 0.02, object: true, text: true },
@@ -39,80 +40,109 @@ export function KeyButton({ obj, prop }: { obj: SceneObject; prop: AnimProp }): 
   )
 }
 
+/** One animatable value: a scrubbable number and its keyframe button. Several make an X/Y/Z row. */
+function PropField({ obj, p, step, value, axis }: { obj: SceneObject; p: AnimProp; step: number; value: number; axis?: boolean }): JSX.Element {
+  const { setProp, beginEdit } = useStore.getState()
+  return (
+    <div className={`prop ${axis ? 'vec-cell' : ''}`} title={PROP_LABELS[p]}>
+      {axis && <span className={`axis axis-${p[1]}`}>{p[1].toUpperCase()}</span>}
+      <NumberField
+        value={value}
+        step={step}
+        digits={p === 'fov' || p[0] === 'r' ? 1 : 2}
+        min={p === 'opacity' || p === 'reveal' ? 0 : p === 'fov' ? 5 : undefined}
+        max={p === 'opacity' || p === 'reveal' ? 1 : p === 'fov' ? 150 : undefined}
+        onBegin={beginEdit}
+        onChange={(v, final) => setProp(obj.id, p, v, final)}
+      />
+      <KeyButton obj={obj} prop={p} />
+    </div>
+  )
+}
+
 function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
   const time = useStore((s) => s.time)
   const cameraId = useStore((s) => s.project.cameraId)
   const objects = useStore((s) => s.project.objects)
-  const { setProp, beginEdit, updateObject, setFinish } = useStore.getState()
+  const { setProp, beginEdit, updateObject, setFinish, resetTransform } = useStore.getState()
   const isCam = obj.id === cameraId
   const r = evaluateObject(obj, time)
   const lookAtTargets = objects.filter((o) => o.id !== obj.id)
+  const groups = GROUPS.filter((g) => (isCam ? !g.object : !g.camera && (!g.text || obj.kind === 'text')))
+  const vectors = groups.filter((g) => g.props.length > 1)
+  const singles = groups.filter((g) => g.props.length === 1)
+  const resettable: Record<string, 'position' | 'rotation' | 'scale'> = { Position: 'position', Rotation: 'rotation', Scale: 'scale' }
   return (
     <>
-      {obj.kind === 'text' && <TextControls obj={obj} />}
-      {obj.kind === 'model' && <ModelControls obj={obj} />}
-      {obj.kind === 'video' && <VideoControls obj={obj} />}
-      {GROUPS.filter((g) => (isCam ? !g.object : !g.camera && (!g.text || obj.kind === 'text'))).map((g) => (
-        <div className="prop-group" key={g.title}>
-          <label>{g.title}</label>
-          <div className="prop-fields">
-            {g.props.map((p) => (
-              <div className="prop" key={p} title={PROP_LABELS[p]}>
-                {g.props.length > 1 && <span className={`axis axis-${p[1]}`}>{p[1].toUpperCase()}</span>}
-                <NumberField
-                  value={r[p]}
-                  step={g.step}
-                  digits={p === 'fov' || p[0] === 'r' ? 1 : 2}
-                  min={p === 'opacity' || p === 'reveal' ? 0 : p === 'fov' ? 5 : undefined}
-                  max={p === 'opacity' || p === 'reveal' ? 1 : p === 'fov' ? 150 : undefined}
-                  onBegin={beginEdit}
-                  onChange={(v, final) => setProp(obj.id, p, v, final)}
-                />
-                <KeyButton obj={obj} prop={p} />
-              </div>
-            ))}
+      {obj.kind === 'text' && <Section id="text" title="Text" icon="text"><TextControls obj={obj} /></Section>}
+      {obj.kind === 'model' && <Section id="model" title="3D model" icon="model"><ModelControls obj={obj} /></Section>}
+      {obj.kind === 'video' && <Section id="video" title="Video" icon="video"><VideoControls obj={obj} /></Section>}
+      <Section id={isCam ? 'camera' : 'transform'} title={isCam ? 'Camera' : 'Transform'} icon={isCam ? 'camera' : 'move'}>
+        {vectors.map((g) => (
+          <div className="prop-group vec" key={g.title}>
+            <div className="vec-head">
+              <label>{g.title}</label>
+              {!isCam && resettable[g.title] && (
+                <button className="mini-btn" title={`Reset ${g.title.toLowerCase()}`} onClick={() => resetTransform(obj.id, resettable[g.title])}><Icon name="reset" size={12} /></button>
+              )}
+              {isCam && g.title === 'Position' && <button className="mini-btn" title="Reset position" onClick={() => resetTransform(obj.id, 'position')}><Icon name="reset" size={12} /></button>}
+            </div>
+            <div className="prop-fields">
+              {g.props.map((p) => <PropField key={p} obj={obj} p={p} step={g.step} value={r[p]} axis />)}
+            </div>
           </div>
-        </div>
-      ))}
-      {isCam && <BackgroundControls />}
-      {isCam && (
-        <div className="prop-group">
-          <label>Aim at object</label>
-          <select
-            value=""
-            onChange={(e) => {
-              const t = objects.find((o) => o.id === e.target.value)
-              if (!t) return
-              const tr = evaluateObject(t, time)
-              beginEdit()
-              setProp(obj.id, 'tx', tr.px, false)
-              setProp(obj.id, 'ty', tr.py, false)
-              setProp(obj.id, 'tz', tr.pz, false)
-            }}
-          >
-            <option value="">Choose…</option>
-            {lookAtTargets.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-          </select>
-        </div>
-      )}
+        ))}
+        {singles.map((g) => (
+          <div className="prop-group single" key={g.title}>
+            <label>{g.title}</label>
+            <div className="prop-fields">
+              <PropField obj={obj} p={g.props[0]} step={g.step} value={r[g.props[0]]} />
+            </div>
+          </div>
+        ))}
+        {isCam && (
+          <div className="prop-group single">
+            <label>Aim at</label>
+            <select
+              value=""
+              aria-label="Aim at object"
+              onChange={(e) => {
+                const t = objects.find((o) => o.id === e.target.value)
+                if (!t) return
+                const tr = evaluateObject(t, time)
+                beginEdit()
+                setProp(obj.id, 'tx', tr.px, false)
+                setProp(obj.id, 'ty', tr.py, false)
+                setProp(obj.id, 'tz', tr.pz, false)
+              }}
+            >
+              <option value="">Choose an object…</option>
+              {lookAtTargets.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </select>
+          </div>
+        )}
+      </Section>
+      {isCam && <Section id="background" title="Background" icon="image"><BackgroundControls /></Section>}
       {!isCam && obj.kind !== 'image' && obj.kind !== 'text' && (
-        <div className="prop-group">
-          <label>{obj.textureId ? 'Tint' : 'Color'}</label>
-          <ColorField label={obj.textureId ? 'Tint' : 'Color'} showHex value={obj.color} onBegin={beginEdit} onChange={(c) => updateObject(obj.id, (o) => ({ ...o, color: c }), false)} />
-        </div>
-      )}
-      {isShape(obj.kind) && <TextureControls obj={obj} />}
-      {isShape(obj.kind) && (
-        <div className="prop-group">
-          <label>Finish</label>
-          <div className="seg small wrap" role="radiogroup" aria-label="Finish">
-            {FINISHES.map(([f, label]) => (
-              <button key={f} role="radio" aria-checked={(obj.finish ?? 'matte') === f} className={(obj.finish ?? 'matte') === f ? 'on' : ''} onClick={() => setFinish(obj.id, f)}>{label}</button>
-            ))}
+        <Section id="look" title="Look" icon="effects">
+          <div className="prop-group">
+            <label>{obj.textureId ? 'Tint' : 'Color'}</label>
+            <ColorField label={obj.textureId ? 'Tint' : 'Color'} showHex value={obj.color} onBegin={beginEdit} onChange={(c) => updateObject(obj.id, (o) => ({ ...o, color: c }), false)} />
           </div>
-        </div>
+          {isShape(obj.kind) && <TextureControls obj={obj} />}
+          {isShape(obj.kind) && (
+            <div className="prop-group">
+              <label>Finish</label>
+              <div className="seg small wrap" role="radiogroup" aria-label="Finish">
+                {FINISHES.map(([f, label]) => (
+                  <button key={f} role="radio" aria-checked={(obj.finish ?? 'matte') === f} className={(obj.finish ?? 'matte') === f ? 'on' : ''} onClick={() => setFinish(obj.id, f)}>{label}</button>
+                ))}
+              </div>
+            </div>
+          )}
+          {obj.kind === 'particles' && <p className="hint">A field of stars to fly the camera through. Scale spreads it out, Opacity dims it. Add Flicker in Motion for twinkling.</p>}
+        </Section>
       )}
-      {obj.kind === 'particles' && <p className="hint">A field of stars to fly the camera through. Scale spreads it out, Opacity dims it. Add Flicker in Motion for twinkling.</p>}
     </>
   )
 }
@@ -242,23 +272,37 @@ function BackgroundControls(): JSX.Element {
 function ProjectSettings(): JSX.Element {
   const p = useStore((s) => s.project)
   const edit = useStore((s) => s.edit)
+  const count = p.objects.length - 1
   return (
     <>
-      <div className="panel-head"><h2>Project</h2></div>
-      <div className="prop-group">
-        <label>Name</label>
-        <input className="name-input" value={p.name} onKeyDown={(e) => e.stopPropagation()} onChange={(e) => edit((x) => ({ ...x, name: e.target.value }), false)} />
+      <div className="obj-head project-head">
+        <span className="thumb icon"><Icon name="sliders" /></span>
+        <div className="project-title">
+          <strong>Project</strong>
+          <span className="muted">{count === 0 ? 'Empty scene' : `${count} object${count === 1 ? '' : 's'}`} · {p.duration.toFixed(1)}s · {p.fps} fps</span>
+        </div>
       </div>
-      <div className="prop-group">
-        <label>Length (seconds)</label>
-        <NumberField value={p.duration} step={0.5} digits={1} min={0.5} max={MAX_DURATION} onChange={(v) => edit((x) => ({ ...x, duration: v }))} />
+      <div className="tab-body project-body">
+        <Section id="project" title="Video" icon="video">
+          <div className="prop-group">
+            <label>Name</label>
+            <input className="name-input boxed" value={p.name} onKeyDown={(e) => e.stopPropagation()} onChange={(e) => edit((x) => ({ ...x, name: e.target.value }), false)} />
+          </div>
+          <div className="prop-group">
+            <label>Length (seconds)</label>
+            <NumberField value={p.duration} step={0.5} digits={1} min={0.5} max={MAX_DURATION} onChange={(v) => edit((x) => ({ ...x, duration: v }))} />
+          </div>
+          <div className="prop-group">
+            <label>Video shape</label>
+            <AspectPicker value={p.aspect} onChange={(a) => edit((x) => ({ ...x, aspect: a }))} />
+          </div>
+        </Section>
+        <Section id="background" title="Background" icon="image"><BackgroundControls /></Section>
+        <div className="tip-card">
+          <Icon name="info" size={14} />
+          <p>Select something in the scene to edit and animate it. Switch to Camera view (<kbd>C</kbd>) to see exactly what will be exported, or press <kbd>Ctrl</kbd>+<kbd>P</kbd> to find any command.</p>
+        </div>
       </div>
-      <div className="prop-group">
-        <label>Video shape</label>
-        <AspectPicker value={p.aspect} onChange={(a) => edit((x) => ({ ...x, aspect: a }))} />
-      </div>
-      <BackgroundControls />
-      <p className="hint">Select something in the scene to edit and animate it. Switch to Camera view to see exactly what will be exported.</p>
     </>
   )
 }
