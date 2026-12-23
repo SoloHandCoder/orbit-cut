@@ -10,6 +10,11 @@ export interface TransitionSpec {
   ease: Ease
   /** Only offered for these object kinds. */
   only?: ObjectKind[]
+  /**
+   * Extra keyframes spread evenly between the start and the end (0.9), for moves that wiggle, bounce
+   * or flicker. Each prop must also be in `deltas`. Values work like the deltas, against the rest value.
+   */
+  steps?: Partial<Record<AnimProp, { add?: number[]; mul?: number[]; set?: number[] }>>
 }
 
 export const TRANSITIONS = {
@@ -44,7 +49,37 @@ export const TRANSITIONS = {
   rollOut: { label: 'Roll out', dir: 'out', deltas: { px: { add: 6 }, rz: { add: -360 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease in'] },
   stretchOut: { label: 'Squash away', dir: 'out', deltas: { sx: { mul: 0 }, sy: { mul: 1.3 } }, ease: EASE_PRESETS['Wind up'] },
   fallAway: { label: 'Fall away', dir: 'out', deltas: { py: { add: -6 }, rz: { add: 25 } }, ease: EASE_PRESETS['Ease in'] },
-  zoomOut: { label: 'Shrink away', dir: 'out', deltas: { sx: { mul: 0 }, sy: { mul: 0 }, sz: { mul: 0 } }, ease: EASE_PRESETS['Wind up'] }
+  zoomOut: { label: 'Shrink away', dir: 'out', deltas: { sx: { mul: 0 }, sy: { mul: 0 }, sz: { mul: 0 } }, ease: EASE_PRESETS['Wind up'] },
+  // Added in 0.9.
+  glitchIn: {
+    label: 'Glitch in', dir: 'in', deltas: { px: { add: 0.7 }, opacity: { set: 0 } }, ease: EASE_PRESETS.Snap,
+    steps: { px: { add: [-0.55, 0.4, -0.3, 0.18, -0.08] }, opacity: { set: [1, 0.15, 1, 0.45, 1] } }
+  },
+  flickerOn: { label: 'Flicker on', dir: 'in', deltas: { opacity: { set: 0 } }, ease: EASE_PRESETS.Snap, steps: { opacity: { set: [0.9, 0, 0.7, 0.1, 1, 0.4] } } },
+  spiralIn: {
+    label: 'Spiral in', dir: 'in', deltas: { px: { add: 3 }, py: { add: 0 }, rz: { add: -540 }, sx: { mul: 0 }, sy: { mul: 0 }, sz: { mul: 0 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease in-out'],
+    steps: { px: { add: [0, -1.6, 0, 0.6] }, py: { add: [2.2, 0, -1, 0] } }
+  },
+  flyFromCamera: { label: 'From the camera', dir: 'in', deltas: { pz: { add: 7 }, sx: { mul: 2.5 }, sy: { mul: 2.5 }, sz: { mul: 2.5 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease out'] },
+  bounceIn: {
+    label: 'Bounce in', dir: 'in', deltas: { py: { add: 4 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease in-out'],
+    steps: { py: { add: [0, 0.9, 0, 0.3, 0] }, opacity: { set: [1, 1, 1, 1, 1] } }
+  },
+  typePop: { label: 'Typewriter pop', dir: 'in', deltas: { reveal: { set: 0 }, sx: { mul: 1.25 }, sy: { mul: 1.25 } }, ease: EASE_PRESETS['Ease out'], only: ['text'] },
+  glitchOut: {
+    label: 'Glitch out', dir: 'out', deltas: { px: { add: -0.7 }, opacity: { set: 0 } }, ease: EASE_PRESETS.Snap,
+    steps: { px: { add: [0.08, -0.18, 0.3, -0.4, 0.55] }, opacity: { set: [1, 0.45, 1, 0.15, 1] } }
+  },
+  flickerOff: { label: 'Flicker off', dir: 'out', deltas: { opacity: { set: 0 } }, ease: EASE_PRESETS.Snap, steps: { opacity: { set: [0.4, 1, 0.1, 0.7, 0, 0.9] } } },
+  spiralOut: {
+    label: 'Spiral out', dir: 'out', deltas: { px: { add: -3 }, py: { add: 0 }, rz: { add: 540 }, sx: { mul: 0 }, sy: { mul: 0 }, sz: { mul: 0 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease in-out'],
+    steps: { px: { add: [-0.6, 0, 1.6, 0] }, py: { add: [0, 1, 0, -2.2] } }
+  },
+  zoomThrough: { label: 'Zoom through', dir: 'out', deltas: { sx: { mul: 7 }, sy: { mul: 7 }, sz: { mul: 7 }, pz: { add: 3 }, opacity: { set: 0 } }, ease: EASE_PRESETS['Ease in'] },
+  popOut: {
+    label: 'Pop out', dir: 'out', deltas: { sx: { mul: 0 }, sy: { mul: 0 }, sz: { mul: 0 } }, ease: EASE_PRESETS['Ease in'],
+    steps: { sx: { mul: [1.25] }, sy: { mul: [1.25] }, sz: { mul: [1.25] } }
+  }
 } satisfies Record<string, TransitionSpec>
 
 export const transitionAllowed = (spec: TransitionSpec, kind: ObjectKind): boolean => !spec.only || spec.only.includes(kind)
@@ -69,6 +104,12 @@ export function applyTransition(obj: SceneObject, kind: TransitionKind, at: numb
     const startV = spec.dir === 'in' ? other : rest
     const endV = spec.dir === 'in' ? rest : other
     let keys = setKey(tracks[p], startT, startV, spec.ease)
+    const st = spec.steps?.[p]
+    const vals = st?.add ?? st?.mul ?? st?.set ?? []
+    vals.forEach((x, j) => {
+      const v = st?.add ? rest + x : st?.mul ? rest * x : x
+      keys = setKey(keys, startT + (duration * (j + 1)) / (vals.length + 1), v, spec.ease)
+    })
     keys = setKey(keys, endT, endV)
     tracks[p] = keys
   }

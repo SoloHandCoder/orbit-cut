@@ -9,6 +9,10 @@ import { kindName } from '../core/factory'
 import { TEXT_PRESETS } from '../core/textPresets'
 import type { MenuItem } from './Menu'
 import { TRANSITION_ICONS } from './TransitionsPanel'
+import { addEmitter, createCamPath, useFeatures, type SafeZone } from '../features'
+import { EMITTER_LABELS } from '../core/particles'
+import { EMITTER_PRESETS } from '../core/types'
+import { SAFE_ZONES, SAFE_ZONE_ORDER } from '../viewport/SafeZones'
 
 const st = (): ReturnType<typeof useStore.getState> => useStore.getState()
 const FINISHES: [Finish, string][] = [['matte', 'Matte'], ['glossy', 'Glossy'], ['metal', 'Metal'], ['glow', 'Glow'], ['wire', 'Wireframe']]
@@ -27,7 +31,21 @@ export function addItems(at?: { x: number; y: number; z: number }): MenuItem[] {
     { label: '3D model…', icon: 'model', onSelect: () => void importAndPlace('model') },
     { label: 'Audio…', icon: 'music', onSelect: async () => st().addSounds(await window.api.importAudio()) },
     { kind: 'separator' },
-    { label: 'Shapes', icon: 'shapes', submenu: shapeItems(at) }
+    { label: 'Shapes', icon: 'shapes', submenu: shapeItems(at) },
+    { label: 'Particles', icon: 'particles', submenu: EMITTER_PRESETS.map((p): MenuItem => ({ label: EMITTER_LABELS[p], onSelect: () => void addEmitter(p, at) })) }
+  ]
+}
+
+/** Platform safe zones over Camera view (TikTok, Shorts, Reels, YouTube). */
+function safeZoneItems(): MenuItem[] {
+  const cur = useFeatures.getState().safeZone
+  const pick = (z: SafeZone): void => {
+    useFeatures.setState({ safeZone: z })
+    if (z !== 'off' && st().view !== 'camera') st().set({ view: 'camera' })
+  }
+  return [
+    { label: 'Off', checked: cur === 'off', onSelect: () => pick('off') },
+    ...SAFE_ZONE_ORDER.map((z): MenuItem => ({ label: SAFE_ZONES[z].name, checked: cur === z, onSelect: () => pick(z) }))
   ]
 }
 
@@ -71,6 +89,7 @@ export function sceneMenu(at?: { x: number; y: number; z: number }): MenuItem[] 
     { label: 'Camera view', checked: s.view === 'camera', icon: 'camera', shortcut: 'C', onSelect: () => st().set({ view: st().view === 'camera' ? 'free' : 'camera' }) },
     { label: 'Show floor grid', checked: settings.settings.showGrid, onSelect: () => settings.update({ showGrid: !settings.settings.showGrid }) },
     { label: 'Framing guides', checked: settings.settings.framingGuides, onSelect: () => settings.update({ framingGuides: !settings.settings.framingGuides }) },
+    { label: 'Safe zones', submenu: safeZoneItems() },
     { kind: 'separator' },
     { label: 'Project settings', icon: 'sliders', onSelect: () => st().set({ selectedId: null }) },
     { label: 'Settings…', icon: 'settings', shortcut: 'Ctrl+,', onSelect: () => st().set({ settingsOpen: 'general' }) }
@@ -96,6 +115,11 @@ export function objectMenu(id: string): MenuItem[] {
       { kind: 'heading', label: o.name },
       { label: s.view === 'camera' ? 'Back to free view' : 'Look through camera', icon: 'camera', shortcut: 'C', onSelect: () => st().set({ view: st().view === 'camera' ? 'free' : 'camera' }) },
       { label: 'Focus', icon: 'target', shortcut: 'F', onSelect: () => { select(); st().focusSelected() } },
+      { label: o.camPath ? 'Edit camera path' : 'Draw a camera path', icon: 'orbit', onSelect: () => {
+        select()
+        st().set({ inspectorTab: 'properties', view: 'free' })
+        if (!o.camPath) createCamPath()
+      } },
       { label: 'Motion', icon: 'nodes', submenu: (Object.keys(BEHAVIORS) as BehaviorKind[]).filter((k) => k === 'shake' || k === 'sway' || k === 'bob' || k === 'orbit').map((k) => ({
         label: BEHAVIORS[k].label, icon: k, onSelect: () => { st().addScript(behaviorScript(k, o, uid)) }
       })) },

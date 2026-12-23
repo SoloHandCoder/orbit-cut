@@ -7,15 +7,26 @@ import { estimateExport, fmtDuration, learnFromExport } from '../core/estimate'
 import type { ExportStats } from '../../../shared/ipc'
 import { fmtBytes } from './files'
 import { Icon } from './icons'
+import { draftSize, FORMATS, isTransparent, LiveSizeEstimate, suggestedName, type ExportFormat } from '../core/exportFormats'
+import { ExportFormatPicker, GifPickers } from './ExportFormatPicker'
+import { useFeatures } from '../features'
 
+/** The real frame size and rate of a job: drafts render at half size, GIFs at their own size. */
+function jobShape(j: Pick<ExportJobSpec, 'aspect' | 'res' | 'fps' | 'format'>): { width: number; height: number; fps: number } {
+  const sz = exportSize(j.aspect, j.res)
+  return { ...(j.format === 'draft' ? draftSize(sz.width, sz.height) : sz), fps: j.fps }
+}
 type Phase =
   | { kind: 'setup' }
   | { kind: 'running'; done: number; total: number; started: number; job: number; jobs: number }
   | { kind: 'done'; path: string; secs: number; summary: Summary; others: { path: string; bytes: number }[] }
   | { kind: 'error'; message: string }
 
-const describe = (j: ExportJobSpec): string => `${aspectLabel(j.aspect)}, ${resLabel(j.res)}, ${j.fps} fps${j.quality === 'standard' ? ', smaller file' : ''}`
-const CODEC_NAME: Record<string, string> = { libx264: 'the CPU (x264)', h264_nvenc: 'NVIDIA graphics (NVENC)', h264_qsv: 'Intel graphics (Quick Sync)', h264_amf: 'AMD graphics (AMF)' }
+const describe = (j: ExportJobSpec): string => `${j.format && j.format !== 'mp4' ? `${FORMATS[j.format].label}${j.transparent && isTransparent(j.format, true) ? ' (see-through)' : ''}, ` : ''}${aspectLabel(j.aspect)}, ${j.format === 'draft' ? 'half size' : resLabel(j.res)}, ${j.fps} fps${j.quality === 'standard' && (!j.format || j.format === 'mp4') ? ', smaller file' : ''}`
+const CODEC_NAME: Record<string, string> = {
+  libx264: 'the CPU (x264)', h264_nvenc: 'NVIDIA graphics (NVENC)', h264_qsv: 'Intel graphics (Quick Sync)', h264_amf: 'AMD graphics (AMF)',
+  'libx264-fast': 'the CPU (x264, fastest settings)', gif: 'the GIF encoder (best 256 colors per video)', png: 'the PNG encoder', 'libvpx-vp9': 'the CPU (VP9)', prores_ks: 'the CPU (ProRes)'
+}
 const fileName = (p: string): string => p.split(/[\\/]/).pop() ?? p
 
 /** Kept up while exporting, shown at the end. */
@@ -39,7 +50,7 @@ function Meter({ label, value, text, icon }: { label: string; value: number; tex
 }
 
 /** Live resource use while exporting: speed, time, CPU, memory, the encoder and the file. */
-function ExportDetails({ done, total, started, fps, stats, renderFps, guess }: { done: number; total: number; started: number; fps: number; stats: ExportStats | null; renderFps: number; guess: number }): JSX.Element {
+function ExportDetails({ done, total, started, fps, stats, renderFps, guess, sizeGuess, folder }: { done: number; total: number; started: number; fps: number; stats: ExportStats | null; renderFps: number; guess: number; sizeGuess: number | null; folder?: boolean }): JSX.Element {
   const elapsed = (performance.now() - started) / 1000
   // Until a few frames are measured, count down from the estimate made before starting.
   const left = done > 5 && renderFps > 0 ? (total - done) / renderFps : guess > 0 ? Math.max(1, guess - elapsed) : null
@@ -51,7 +62,7 @@ function ExportDetails({ done, total, started, fps, stats, renderFps, guess }: {
         <div className="xs-stat"><span className="xs-label"><Icon name="clock" size={13} /> Time</span><span className="xs-big">{fmtClock(elapsed)}</span><span className="xs-sub">{left === null ? 'working out time left…' : `about ${fmtClock(left)} left${done <= 5 ? ' (estimate)' : ''}`}</span></div>
         <div className="xs-stat"><span className="xs-label"><Icon name="gauge" size={13} /> Rendering</span><span className="xs-big">{renderFps ? renderFps.toFixed(1) : '–'}<small> frames/s</small></span><span className="xs-sub">{renderFps ? `${(renderFps / fps).toFixed(2)}× real time` : ' '}</span></div>
         <div className="xs-stat"><span className="xs-label"><Icon name="export" size={13} /> Encoding</span><span className="xs-big">{enc ? enc.fps.toFixed(1) : '–'}<small> frames/s</small></span><span className="xs-sub">{enc ? `${enc.frames} frames written${enc.kbps ? `, ${(enc.kbps / 1000).toFixed(1)} Mb/s` : ''}` : 'starting…'}</span></div>
-        <div className="xs-stat"><span className="xs-label"><Icon name="file" size={13} /> File so far</span><span className="xs-big">{fmtBytes(Math.max(stats?.fileBytes ?? 0, enc?.bytes ?? 0))}</span><span className="xs-sub">{(enc?.frames ?? 0) >= 30 ? `about ${fmtBytes((Math.max(stats?.fileBytes ?? 0, enc?.bytes ?? 0) / (enc?.frames ?? 1)) * total)} at the end` : 'Size estimate soon'}</span></div>
+        <div className="xs-stat"><span className="xs-label"><Icon name="file" size={13} /> File so far</span><span className="xs-big">{fmtBytes(Math.max(stats?.fileBytes ?? 0, enc?.bytes ?? 0))}</span><span className="xs-sub">{sizeGuess !== null ? `about ${fmtBytes(sizeGuess)} at the end` : folder ? `${done} pictures so far` : 'Size estimate soon'}</span></div>
       </div>
       {stats && (
         <>
@@ -77,6 +88,13 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
   const [res, setRes] = useState<Resolution>(settings.exportRes)
   const [fps, setFps] = useState(settings.exportFps)
   const [quality, setQuality] = useState<'high' | 'standard'>(settings.exportQuality)
+  const format = useFeatures((s) => s.exportFormat)
+  const setFormat = (f: ExportFormat): void => useFeatures.setState({ exportFormat: f })
+  const transparentWanted = useFeatures((s) => s.exportTransparent)
+  const [gifSize, setGifSize] = useState(360)
+  const [gifFps, setGifFps] = useState(15)
+  const [sizeGuess, setSizeGuess] = useState<number | null>(null)
+  const sizeEst = useRef<LiveSizeEstimate | null>(null)
   const [phase, setPhase] = useState<Phase>({ kind: 'setup' })
   const stop = useRef(false)
   const [stats, setStats] = useState<ExportStats | null>(null)
@@ -107,6 +125,11 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
       t.n++
       t.peakMemory = Math.max(t.peakMemory, st.appMemory)
       t.bytes = Math.max(t.bytes, st.fileBytes, st.encoder?.bytes ?? 0)
+      if (sizeEst.current && st.encoder) {
+        // The file on disk can run ahead of what ffmpeg reports; use whichever is further along.
+        sizeEst.current.add(st.encoder.frames, Math.max(st.encoder.bytes, st.fileBytes))
+        setSizeGuess(sizeEst.current.value())
+      }
       const sm = samples.current
       if (sm.length > 1) {
         const [t0, f0] = sm[0], [t1, f1] = sm[sm.length - 1]
@@ -120,26 +143,44 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
       clearInterval(id)
     }
   }, [running])
-  const { width, height } = exportSize(project.aspect, res)
-  const frames = Math.round(project.duration * fps)
-  const hasAudio = project.clips.some((c) => !c.muted)
-  const est = estimateExport({ width, height, fps, duration: project.duration, quality, audio: hasAudio }, settings.exportLearned)
+  const jobRes = format === 'gif' ? gifSize : res
+  const jobFps = format === 'gif' ? gifFps : fps
+  const { width, height } = jobShape({ aspect: project.aspect, res: jobRes, fps: jobFps, format })
+  const frames = Math.round(project.duration * jobFps)
+  const hasAudio = project.clips.some((c) => !c.muted) && FORMATS[format].audio
+  const transparent = isTransparent(format, transparentWanted)
+  const est0 = estimateExport({ width, height, fps: jobFps, duration: project.duration, quality, audio: hasAudio }, settings.exportLearned)
+  // Other formats than MP4 make very different file sizes; their guesses come from the format.
+  const est = format === 'mp4' ? est0 : (() => {
+    const bytes = frames * ((width * height) / 1e6) * FORMATS[format].bytesPerMpx * (transparent && format === 'png' ? 0.6 : 1) + (hasAudio ? project.duration * (format === 'mov' ? 176400 : 20000) : 0) + 4096
+    return { ...est0, bytes, bytesRange: [bytes * 0.4, bytes * 2] as [number, number], measuredSize: false }
+  })()
 
   /** Renders and encodes one video. Returns its size in bytes, or null if stopped. */
   const exportOne = async (job: ExportJobSpec, n: number, of: number, started: number): Promise<number | null> => {
     const p = useStore.getState().project
-    const { width, height } = exportSize(job.aspect, job.res)
+    const { width, height } = jobShape(job)
     const total = Math.round(p.duration * job.fps)
     samples.current = [[performance.now(), 0]]
     setRenderFps(0)
+    const fmt = job.format ?? 'mp4'
+    const see = isTransparent(fmt, !!job.transparent)
+    {
+      const e = estimateExport({ width, height, fps: job.fps, duration: p.duration, quality: job.quality, audio: FORMATS[fmt].audio && p.clips.some((c) => !c.muted) }, useSettings.getState().settings.exportLearned)
+      const prior = fmt === 'mp4' ? e.bytes : total * ((width * height) / 1e6) * FORMATS[fmt].bytesPerMpx
+      // GIFs are written all at once at the end, and PNGs are counted, so only videos get a live size.
+      sizeEst.current = fmt === 'gif' || fmt === 'png' ? null : new LiveSizeEstimate(total, prior)
+      setSizeGuess(null)
+    }
     const used = new Set(p.clips.map((c) => c.soundId))
     const audio = p.clips.length
       ? { duration: p.duration, clips: p.clips, sounds: Object.values(p.sounds).filter((x) => used.has(x.id)).map((x) => ({ id: x.id, dataUrl: x.dataUrl })) }
       : undefined
-    await window.api.exportStart({ path: job.path, width, height, fps: job.fps, quality: job.quality, audio })
+    const realPath = await window.api.exportStart({ path: job.path, width, height, fps: job.fps, quality: job.quality, audio: FORMATS[fmt].audio ? audio : undefined, format: fmt, transparent: see })
+    if (realPath && realPath !== job.path) job.path = realPath
     setPhase({ kind: 'running', done: 0, total, started, job: n, jobs: of })
     const ok = await renderFrames({
-      width, height, fps: job.fps, duration: p.duration,
+      width, height, fps: job.fps, duration: p.duration, transparent: see,
       shouldStop: () => stop.current,
       onFrame: async (px, i, tot) => {
         await window.api.exportFrame(px)
@@ -179,7 +220,8 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
           return
         }
         finished.push({ path: jobs[i].path, bytes })
-        {
+        // Only MP4s teach the estimates: other formats are much bigger or smaller.
+        if ((jobs[i].format ?? 'mp4') === 'mp4') {
           const j = jobs[i], p = useStore.getState().project, sz = exportSize(j.aspect, j.res)
           const learned = learnFromExport(useSettings.getState().settings.exportLearned, {
             ...sz, fps: j.fps, duration: p.duration, quality: j.quality, audio: p.clips.some((c) => !c.muted), secs: (performance.now() - started) / 1000, fileBytes: bytes
@@ -191,7 +233,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
         if (i === jobs.length - 1) {
           const t = tally.current
           const last = jobs[i]
-          const { width, height } = exportSize(last.aspect, last.res)
+          const { width, height } = jobShape(last)
           const secs = (performance.now() - started) / 1000
           setPhase({
             kind: 'done', path: last.path, secs, others: finished.slice(0, -1),
@@ -208,14 +250,14 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
     }
   }
 
-  const current = (): Omit<ExportJobSpec, 'path'> => ({ id: Math.random().toString(36).slice(2, 10), aspect: project.aspect, res, fps, quality })
+  const current = (): Omit<ExportJobSpec, 'path'> => ({ id: Math.random().toString(36).slice(2, 10), aspect: project.aspect, res: jobRes, fps: jobFps, quality, format, transparent })
   const run = async (): Promise<void> => {
-    const path = await window.api.exportChoosePath(project.name)
+    const path = await window.api.exportChoosePath(format === 'mp4' ? project.name : suggestedName(project.name, format), format)
     if (path) await runJobs([{ ...current(), path }], false)
   }
   const addToQueue = async (): Promise<void> => {
-    const tag = `${project.aspect.replace(':', 'x')} ${resLabel(res)}${fps !== 30 ? ` ${fps}fps` : ''}`
-    const path = await window.api.exportChoosePath(`${project.name || 'orbit-cut'} ${tag}`)
+    const tag = `${project.aspect.replace(':', 'x')} ${format === 'draft' ? 'draft' : resLabel(jobRes)}${jobFps !== 30 ? ` ${jobFps}fps` : ''}`
+    const path = await window.api.exportChoosePath(format === 'mp4' ? `${project.name || 'orbit-cut'} ${tag}` : suggestedName(`${project.name || 'orbit-cut'} ${tag}`, format).replace(/ draft\.mp4$/, '.mp4'), format)
     if (path) useStore.setState((s) => ({ exportQueue: [...s.exportQueue, { ...current(), path }] }))
   }
 
@@ -224,33 +266,51 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
   return (
     <div className="modal-bg" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="modal">
-        <h2>Export MP4</h2>
+        <h2>Export {FORMATS[format].label}</h2>
         {phase.kind === 'setup' && (
           <>
+            <div className="prop-group">
+              <label>Format</label>
+              <ExportFormatPicker value={format} onChange={setFormat} />
+            </div>
+            {FORMATS[format].alpha === 'optional' && (
+              <label className="check" title="Leaves the background out, so the video can go on top of other clips in CapCut, Premiere or DaVinci Resolve">
+                <input type="checkbox" data-testid="transparent" checked={transparentWanted} onChange={(e) => useFeatures.setState({ exportTransparent: e.target.checked })} />
+                See-through background (no background color or picture)
+              </label>
+            )}
             <div className="prop-group">
               <label>Shape</label>
               <AspectPicker value={project.aspect} onChange={(a) => edit((p) => ({ ...p, aspect: a }))} />
             </div>
-            <div className="prop-group">
-              <label>Resolution</label>
-              <ResolutionPicker value={res} onChange={setRes} />
-            </div>
-            <div className="prop-group">
-              <label>Frame rate</label>
-              <FpsPicker value={fps} onChange={setFps} />
-            </div>
-            <div className="prop-group">
-              <label>Quality</label>
-              <div className="seg">
-                <button className={quality === 'high' ? 'on' : ''} onClick={() => setQuality('high')}>High</button>
-                <button className={quality === 'standard' ? 'on' : ''} onClick={() => setQuality('standard')}>Smaller file</button>
+            {format === 'gif' ? (
+              <GifPickers size={gifSize} fps={gifFps} onSize={setGifSize} onFps={setGifFps} />
+            ) : (
+              <>
+                <div className="prop-group">
+                  <label>Resolution{format === 'draft' ? ' (draft is half of this)' : ''}</label>
+                  <ResolutionPicker value={res} onChange={setRes} />
+                </div>
+                <div className="prop-group">
+                  <label>Frame rate</label>
+                  <FpsPicker value={fps} onChange={setFps} />
+                </div>
+              </>
+            )}
+            {(format === 'mp4' || format === 'webm' || format === 'mov') && (
+              <div className="prop-group">
+                <label>Quality</label>
+                <div className="seg">
+                  <button className={quality === 'high' ? 'on' : ''} onClick={() => setQuality('high')}>High</button>
+                  <button className={quality === 'standard' ? 'on' : ''} onClick={() => setQuality('standard')}>Smaller file</button>
+                </div>
               </div>
-            </div>
+            )}
             <div className="export-estimate" aria-label="Estimate">
               <div>
                 <span className="muted small">Video</span>
                 <strong>{width}×{height}</strong>
-                <span className="muted small">{project.duration}s, {frames} frames{hasAudio ? ', with audio' : ''}</span>
+                <span className="muted small">{project.duration}s, {frames} {format === 'png' ? 'pictures' : 'frames'}{hasAudio ? ', with audio' : ''}{transparent ? ', see-through' : ''}</span>
               </div>
               <div>
                 <span className="muted small">File size</span>
@@ -311,7 +371,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
               <span>Frame {phase.done} of {phase.total}</span>
               <span className="muted">{Math.floor((phase.done / phase.total) * 100)}%</span>
             </p>
-            <ExportDetails done={phase.done} total={phase.total} started={phase.started} fps={fps} stats={stats} renderFps={renderFps} guess={est.seconds} />
+            <ExportDetails done={phase.done} total={phase.total} started={phase.started} fps={jobFps} stats={stats} renderFps={renderFps} guess={est.seconds} sizeGuess={sizeGuess} folder={format === 'png'} />
             <div className="row buttons end"><button onClick={() => (stop.current = true)}>{phase.jobs > 1 ? 'Stop the queue' : 'Stop'}</button></div>
           </>
         )}

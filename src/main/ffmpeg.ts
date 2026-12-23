@@ -1,5 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
-import { existsSync, unlinkSync } from 'fs'
+import { existsSync, rmSync, statSync, unlinkSync } from 'fs'
+import { join } from 'path'
+import type { ExportFormat } from '../renderer/src/core/exportFormats'
 
 export function ffmpegPath(): string {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -66,10 +68,68 @@ export interface EncodeOptions {
   height: number
   fps: number
   quality?: 'high' | 'standard'
-  /** Which encoder; the CPU (libx264) if left out. */
+  /** Which encoder; the CPU (libx264) if left out. Only used for MP4. */
   codec?: Codec
   /** Audio files (become inputs 1..n) and a filter graph producing [aout]. */
   audio?: { files: string[]; filter: string }
+  /** What kind of file to make; MP4 if left out. For 'png', `path` is a folder. */
+  format?: ExportFormat
+  /** Keep the see-through background (WebM, MOV and PNG only). */
+  transparent?: boolean
+}
+
+/** Where the pictures of a PNG export go inside its folder. */
+export const pngPattern = (dir: string): string => join(dir, 'frame_%05d.png')
+
+/**
+ * The whole ffmpeg command line for an export: raw RGBA frames come in on stdin (bottom-up rows, as
+ * WebGL reads them), audio files are inputs 1..n.
+ */
+export function buildArgs(opts: EncodeOptions): string[] {
+  const { width, height, fps } = opts
+  const format = opts.format ?? 'mp4'
+  const alpha = !!opts.transparent && (format === 'webm' || format === 'mov' || format === 'png')
+  const args = ['-y', '-stats_period', '0.5', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-r', String(fps), '-i', '-']
+  const wantsAudio = format !== 'gif' && format !== 'png'
+  const audio = wantsAudio && opts.audio && opts.audio.files.length > 0 ? opts.audio : null
+  if (audio) for (const f of audio.files) args.push('-i', f)
+  // The video filter: always flip (WebGL rows run bottom-up), then whatever the format needs.
+  let vf = '[0:v]vflip'
+  if (format === 'gif') vf += ',split[g0][g1];[g0]palettegen=stats_mode=diff:max_colors=256[pal];[g1][pal]paletteuse=dither=sierra2_4a:diff_mode=rectangle'
+  vf += '[vout]'
+  args.push('-filter_complex', audio ? `${vf};${audio.filter}` : vf, '-map', '[vout]')
+  if (audio) args.push('-map', '[aout]')
+  const hi = opts.quality !== 'standard'
+  switch (format) {
+    case 'gif':
+      args.push('-loop', '0', '-f', 'gif', opts.path)
+      return args
+    case 'png':
+      args.push('-c:v', 'png', '-pix_fmt', alpha ? 'rgba' : 'rgb24', '-start_number', '1', '-f', 'image2', pngPattern(opts.path))
+      return args
+    case 'webm':
+      args.push('-c:v', 'libvpx-vp9', '-pix_fmt', alpha ? 'yuva420p' : 'yuv420p', '-b:v', '0', '-crf', hi ? '24' : '33', '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1')
+      if (alpha) args.push('-auto-alt-ref', '0')
+      if (audio) args.push('-c:a', 'libopus', '-b:a', '160k', '-shortest')
+      args.push('-f', 'webm', opts.path)
+      return args
+    case 'mov':
+      args.push('-c:v', 'prores_ks', '-profile:v', alpha ? '4444' : (hi ? '3' : '2'), '-pix_fmt', alpha ? 'yuva444p10le' : 'yuv422p10le', '-vendor', 'apl0')
+      if (alpha) args.push('-alpha_bits', '16')
+      if (audio) args.push('-c:a', 'pcm_s16le', '-shortest')
+      args.push('-f', 'mov', opts.path)
+      return args
+    case 'draft':
+      args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'fastdecode', '-crf', '27', '-pix_fmt', 'yuv420p')
+      if (audio) args.push('-c:a', 'aac', '-b:a', '128k', '-shortest')
+      args.push('-movflags', '+faststart', '-flush_packets', '1', opts.path)
+      return args
+    default:
+      args.push(...codecArgs(opts.codec ?? 'libx264', opts.quality ?? 'high'))
+      if (audio) args.push('-c:a', 'aac', '-b:a', '192k', '-shortest')
+      args.push('-movflags', '+faststart', '-flush_packets', '1', opts.path)
+      return args
+  }
 }
 
 /** Streams raw RGBA frames (bottom-up rows, as read from WebGL) into an H.264 MP4. */
@@ -86,19 +146,11 @@ export class Encoder {
   readonly frameBytes: number
 
   constructor(private opts: EncodeOptions, bin = ffmpegPath()) {
-    const { width, height, fps } = opts
-    if (width % 2 || height % 2) throw new Error('Width and height must be even for H.264')
+    const { width, height } = opts
+    const f = opts.format ?? 'mp4'
+    if ((f === 'mp4' || f === 'draft' || f === 'webm' || f === 'mov') && (width % 2 || height % 2)) throw new Error('Width and height must be even for video')
     this.frameBytes = width * height * 4
-    const args = ['-y', '-stats_period', '0.5', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-r', String(fps), '-i', '-']
-    const audio = opts.audio && opts.audio.files.length > 0 ? opts.audio : null
-    if (audio) {
-      for (const f of audio.files) args.push('-i', f)
-      args.push('-filter_complex', `[0:v]vflip[vout];${audio.filter}`, '-map', '[vout]', '-map', '[aout]', '-c:a', 'aac', '-b:a', '192k', '-shortest')
-    } else {
-      args.push('-vf', 'vflip')
-    }
-    args.push(...codecArgs(opts.codec ?? 'libx264', opts.quality ?? 'high'), '-movflags', '+faststart', '-flush_packets', '1', opts.path)
-    this.proc = spawn(bin, args)
+    this.proc = spawn(bin, buildArgs(opts))
     this.proc.stderr.on('data', (d) => {
       this.stderr = (this.stderr + d.toString()).slice(-4000)
       this.progress = parseProgress(this.stderr.slice(-600)) ?? this.progress
@@ -131,7 +183,10 @@ export class Encoder {
     this.proc.kill('SIGKILL')
     setTimeout(() => {
       try {
-        if (existsSync(this.opts.path)) unlinkSync(this.opts.path)
+        if (existsSync(this.opts.path)) {
+          if (statSync(this.opts.path).isDirectory()) rmSync(this.opts.path, { recursive: true, force: true })
+          else unlinkSync(this.opts.path)
+        }
       } catch {
         /* file may be locked briefly on Windows */
       }

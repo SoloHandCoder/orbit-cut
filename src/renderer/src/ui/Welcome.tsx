@@ -78,10 +78,10 @@ export function Welcome(): JSX.Element | null {
               {TEMPLATES.map((t) => (
                 <button key={t.id} className="template" onClick={() => s.newFromTemplate(t.id)}>
                   <span className={`template-art t-${t.id}`} aria-hidden>
-                    <TemplateArt id={t.id} />
+                    <TemplateArt id={t.id} aspect={t.aspect} icon={t.icon} />
                   </span>
                   <span className="template-text">
-                    <strong>{t.name}</strong>
+                    <strong>{t.name}{t.aspect && <span className="t-aspect">{t.aspect}</span>}</strong>
                     <span className="muted">{t.blurb}</span>
                   </span>
                 </button>
@@ -137,7 +137,19 @@ export function Welcome(): JSX.Element | null {
 }
 
 /** Little pictures of what each template makes. */
-function TemplateArt({ id }: { id: TemplateId }): JSX.Element {
+function TemplateArt({ id, aspect, icon }: { id: TemplateId; aspect?: string; icon?: string }): JSX.Element {
+  if (aspect && !['blank', 'title', 'kinetic', 'spin'].includes(id)) {
+    // Platform templates: the frame shape, with the template's icon inside.
+    const [aw, ah] = aspect.split(':').map(Number)
+    const h = 70
+    const w = Math.min(140, (h * (aw || 16)) / (ah || 9))
+    return (
+      <svg viewBox="0 0 160 90" width="100%" height="100%">
+        <rect x={80 - w / 2} y={10} width={w} height={h} rx="6" fill="#ffffff14" stroke="#fff" strokeOpacity=".55" strokeWidth="1.4" />
+        <g transform="translate(68 33)" color="#fff"><Icon name={icon ?? 'file'} size={24} /></g>
+      </svg>
+    )
+  }
   if (id === 'blank') {
     return (
       <svg viewBox="0 0 160 90" width="100%" height="100%">

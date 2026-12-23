@@ -1,5 +1,8 @@
 import { migrateObjectGraph } from './scripts'
 import { uid } from './ids'
+import { EMITTER_LABELS, emitterPreset, normalizeEmitter } from './particles'
+import { EASE_PRESETS } from './presets'
+import type { EmitterPreset } from './types'
 import { DEFAULT_VALUES, type AudioClip, type ImageAsset, type ModelAsset, type VideoAsset, type ObjectKind, type Project, type SceneObject, type SoundAsset, type TextStyle } from './types'
 
 export const DEFAULT_TEXT: TextStyle = {
@@ -56,6 +59,17 @@ export function videoObject(v: VideoAsset, start = 0): SceneObject {
   return o
 }
 
+/** A particle emitter (confetti, sparks, snow…). Kind 'particles' with emitter settings. */
+export function emitterObject(preset: EmitterPreset): SceneObject {
+  const e = emitterPreset(preset, Math.floor(Math.random() * 100000) + 1)
+  const o = newObject('particles', { name: EMITTER_LABELS[preset], color: e.colors[0], emitter: e })
+  // Wide presets fall from above the frame; the rest start a little below the middle.
+  if (preset === 'snow' || preset === 'dust') o.base.py = preset === 'snow' ? 4.5 : -1
+  else if (preset === 'confetti') o.base.py = -2.2
+  else if (preset === 'bubbles' || preset === 'hearts') o.base.py = -2.5
+  return o
+}
+
 export function newProject(): Project {
   const cam = newObject('camera', { name: 'Camera' })
   cam.base.pz = 8
@@ -97,5 +111,16 @@ export function parseProject(json: string): Project {
     }
   }
   for (const o of p.objects) if (o.kind === 'text') o.text = { ...DEFAULT_TEXT, ...o.text }
+  for (const o of p.objects) {
+    if (o.emitter) o.emitter = normalizeEmitter(o.emitter)
+    if (o.camPath) {
+      const c = o.camPath
+      o.camPath = {
+        enabled: c.enabled !== false, points: Array.isArray(c.points) ? c.points.filter((q) => Array.isArray(q) && q.length === 3 && q.every(Number.isFinite)) : [],
+        start: Number.isFinite(c.start) ? c.start : 0, end: Number.isFinite(c.end) ? c.end : p.duration, ease: c.ease ?? { ...EASE_PRESETS['Ease in-out'] },
+        look: c.look ?? 'target', lookAtId: c.lookAtId ?? null, closed: !!c.closed
+      }
+    }
+  }
   return p
 }

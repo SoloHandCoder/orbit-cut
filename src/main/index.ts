@@ -1,11 +1,12 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, net, screen, shell } from 'electron'
-import { mkdtemp, readFile, rename, rm, stat, writeFile } from 'fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'fs/promises'
 import { cpus, freemem, tmpdir, totalmem } from 'os'
-import { readFileSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 import { basename, extname, join } from 'path'
 import { audibleClips, buildAudioFilter, type MixInput } from '../renderer/src/core/audioMix'
 import type { AudioClip } from '../renderer/src/core/types'
 import { Encoder, HW_CODECS, probeCodec, type Codec } from './ffmpeg'
+import { FORMATS, type ExportFormat } from '../renderer/src/core/exportFormats'
 import { setupUpdater } from './updater'
 import { addRecent, flushSettings, getSettings, setupSettingsIpc, updateSettings } from './settings'
 import { clearRecovery, setupRecoveryIpc } from './recovery'
@@ -263,15 +264,36 @@ ipcMain.handle('dialog:chooseFolder', async () => {
   return r.canceled ? null : r.filePaths[0] ?? null
 })
 
-ipcMain.handle('export:choosePath', async (_e, name: string) => {
+ipcMain.handle('export:choosePath', async (_e, name: string, format: ExportFormat = 'mp4') => {
   const folder = getSettings().exportFolder
-  const r = await dialog.showSaveDialog(win!, { defaultPath: folder ? join(folder, `${name || 'orbit-cut'}.mp4`) : `${name || 'orbit-cut'}.mp4`, filters: [{ name: 'MP4 video', extensions: ['mp4'] }] })
-  return r.canceled ? null : r.filePath
+  const info = FORMATS[format] ?? FORMATS.mp4
+  // `name` already carries its extension when a format is given (see suggestedName).
+  const file = format === 'mp4' && !/\.mp4$/i.test(name) ? `${name || 'orbit-cut'}.mp4` : name || 'orbit-cut'
+  const filters = info.ext ? [{ name: info.filterName, extensions: [info.ext] }] : []
+  const r = await dialog.showSaveDialog(win!, {
+    title: format === 'png' ? 'Name the folder for the pictures' : undefined,
+    defaultPath: folder ? join(folder, file) : file, filters
+  })
+  if (r.canceled || !r.filePath) return null
+  let p = r.filePath
+  if (info.ext && extname(p).toLowerCase() !== `.${info.ext}`) p += `.${info.ext}`
+  return p
 })
+
+/** A PNG export writes into a new folder of its own, so stopping it can safely delete everything in it. */
+async function freshFolder(p: string): Promise<string> {
+  let dir = p, n = 2
+  while (existsSync(dir)) dir = `${p} (${n++})`
+  await mkdir(dir, { recursive: true })
+  return dir
+}
 interface ExportAudio { duration: number; clips: AudioClip[]; sounds: { id: string; dataUrl: string }[] }
-ipcMain.handle('export:start', async (_e, o: { path: string; width: number; height: number; fps: number; quality: 'high' | 'standard'; audio?: ExportAudio }) => {
+ipcMain.handle('export:start', async (_e, o: { path: string; width: number; height: number; fps: number; quality: 'high' | 'standard'; audio?: ExportAudio; format?: ExportFormat; transparent?: boolean }): Promise<string> => {
   encoder?.cancel()
   await cleanupExportTmp()
+  const format: ExportFormat = o.format && FORMATS[o.format] ? o.format : 'mp4'
+  if (format === 'png') o = { ...o, path: await freshFolder(o.path) }
+  if (!FORMATS[format].audio) o = { ...o, audio: undefined }
   let audio: { files: string[]; filter: string } | undefined
   if (o.audio) {
     const clips = audibleClips(o.audio.clips, o.audio.duration)
@@ -293,12 +315,23 @@ ipcMain.handle('export:start', async (_e, o: { path: string; width: number; heig
       if (filter) audio = { files, filter }
     }
   }
-  const { codec, fellBack } = await pickCodec()
-  encoder = new Encoder({ ...o, audio, codec })
+  const { codec, fellBack } = format === 'mp4' ? await pickCodec() : { codec: 'libx264' as Codec, fellBack: false }
+  encoder = new Encoder({ ...o, audio, codec, format, transparent: !!o.transparent })
   exportPath = o.path
-  exportCodec = { codec, fellBack }
+  exportIsFolder = format === 'png'
+  exportCodec = { codec: format === 'mp4' ? codec : FORMAT_CODEC[format], fellBack }
   systemCpu()
+  return o.path
 })
+let exportIsFolder = false
+const FORMAT_CODEC: Record<ExportFormat, string> = { mp4: 'libx264', draft: 'libx264-fast', gif: 'gif', png: 'png', webm: 'libvpx-vp9', mov: 'prores_ks' }
+/** Bytes of a file, or of every file in a folder (PNG exports). */
+async function sizeOf(p: string, folder: boolean): Promise<number> {
+  if (!folder) return stat(p).then((x) => x.size, () => 0)
+  const names = await readdir(p).catch(() => [] as string[])
+  const sizes = await Promise.all(names.map((n) => stat(join(p, n)).then((x) => x.size, () => 0)))
+  return sizes.reduce((a, b) => a + b, 0)
+}
 /** Whole-computer CPU use since the last call, 0..1. */
 let lastCpu = cpus().map((c) => c.times)
 function systemCpu(): number {
@@ -314,14 +347,14 @@ function systemCpu(): number {
   return all > 0 ? Math.min(1, Math.max(0, busy / all)) : 0
 }
 let exportPath: string | null = null
-let exportCodec: { codec: Codec; fellBack: boolean } | null = null
+let exportCodec: { codec: string; fellBack: boolean } | null = null
 ipcMain.handle('export:stats', async () => {
   const metrics = app.getAppMetrics()
   // Chromium reports CPU per process with 100 = one core fully busy.
   const appCpu = metrics.reduce((n, m) => n + (m.cpu?.percentCPUUsage ?? 0), 0) / 100 / Math.max(1, cpus().length)
   const appMemory = metrics.reduce((n, m) => n + (m.memory?.workingSetSize ?? 0), 0) * 1024
   let fileBytes = 0
-  if (exportPath) fileBytes = await stat(exportPath).then((x) => x.size, () => 0)
+  if (exportPath) fileBytes = await sizeOf(exportPath, exportIsFolder)
   return {
     cpu: systemCpu(),
     cores: cpus().length,
@@ -348,7 +381,7 @@ ipcMain.handle('export:finish', async (): Promise<number> => {
     await cleanupExportTmp()
   }
   // The finished file's real size: the MP4 index is only written when ffmpeg closes it.
-  return exportPath ? stat(exportPath).then((x) => x.size, () => 0) : 0
+  return exportPath ? sizeOf(exportPath, exportIsFolder) : 0
 })
 ipcMain.handle('export:cancel', async () => {
   encoder?.cancel()

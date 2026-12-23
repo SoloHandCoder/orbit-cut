@@ -55,6 +55,23 @@ export interface ExportJob {
   duration: number
   onFrame: (pixels: Uint8Array, index: number, total: number) => Promise<void>
   shouldStop: () => boolean
+  /** Leave the background out: see-through pixels (for WebM, MOV and PNG with alpha). */
+  transparent?: boolean
+}
+
+/**
+ * WebGL blends see-through things into a clear (alpha 0) frame as premultiplied color: a half-faded
+ * white comes out as grey. Video files with alpha expect straight color, so divide it back out.
+ */
+export function unpremultiply(px: Uint8Array): void {
+  for (let i = 0; i < px.length; i += 4) {
+    const a = px[i + 3]
+    if (a === 255 || a === 0) continue
+    const k = 255 / a
+    px[i] = Math.min(255, Math.round(px[i] * k))
+    px[i + 1] = Math.min(255, Math.round(px[i + 1] * k))
+    px[i + 2] = Math.min(255, Math.round(px[i + 2] * k))
+  }
 }
 
 /** Renders every frame offscreen through the scene camera. Deterministic: frame i is time i/fps. */
@@ -63,14 +80,18 @@ export async function renderFrames(job: ExportJob): Promise<boolean> {
   const { gl, scene } = ctx
   const { width, height, fps } = job
   const total = Math.max(1, Math.round(job.duration * fps))
-  const target = new THREE.WebGLRenderTarget(width, height, { samples: 4, colorSpace: THREE.SRGBColorSpace, type: THREE.UnsignedByteType })
+  // 8x multisampling where the graphics card has it (three.js lowers it to what the card allows).
+  const target = new THREE.WebGLRenderTarget(width, height, { samples: 8, colorSpace: THREE.SRGBColorSpace, type: THREE.UnsignedByteType })
   const cam = sceneCamera.clone()
   cam.layers.set(0)
   const pixels = new Uint8Array(width * height * 4)
   const prevTarget = gl.getRenderTarget()
   const prevBackground = scene.background
   const project = useStore.getState().project
-  const background = backgroundTexture(project, width / height) ?? new THREE.Color(project.background)
+  const background = job.transparent ? null : backgroundTexture(project, width / height) ?? new THREE.Color(project.background)
+  const prevClear = gl.getClearColor(new THREE.Color())
+  const prevAlpha = gl.getClearAlpha()
+  if (job.transparent) gl.setClearColor(0x000000, 0)
   const camObj = project.objects.find((o) => o.id === project.cameraId)
   // Camera effects: made on the first frame that needs them, and written into a plain target to read back.
   let fx: PostFx | null = null
@@ -103,11 +124,13 @@ export async function renderFrames(job: ExportJob): Promise<boolean> {
         gl.render(scene, cam)
         gl.readRenderTargetPixels(target, 0, 0, width, height, pixels)
       }
+      if (job.transparent) unpremultiply(pixels)
       await job.onFrame(pixels, i, total)
     }
     return true
   } finally {
     gl.setRenderTarget(prevTarget)
+    gl.setClearColor(prevClear, prevAlpha)
     scene.background = prevBackground
     target.dispose()
     fx?.dispose()

@@ -8,7 +8,9 @@ export const TRANSITION_ICONS: Record<TransitionKind, string> = {
   flipIn: 'flip', swingIn: 'swing', fadeIn: 'fade', typeOn: 'typeOn', typeOff: 'typeOff', fadeOut: 'fade', flyOutRight: 'outRight', flyOutUp: 'outUp', spinOut: 'spinOut', zoomOut: 'shrink',
   slideUp: 'slideUp', slideDown: 'slideDown', stretchIn: 'stretchIn', rollIn: 'roll', unfold: 'unfold', fromFar: 'fromFar',
   elasticPop: 'elastic', tiltIn: 'tilt', flyOutLeft: 'outLeft', sinkOut: 'sink', toCamera: 'toCamera', flipOut: 'flip',
-  rollOut: 'roll', stretchOut: 'stretchOut', fallAway: 'fall'
+  rollOut: 'roll', stretchOut: 'stretchOut', fallAway: 'fall',
+  glitchIn: 'zoom', flickerOn: 'fade', spiralIn: 'spinIn', flyFromCamera: 'toCamera', bounceIn: 'drop', typePop: 'typeOn',
+  glitchOut: 'zoom', flickerOff: 'fade', spiralOut: 'spinOut', zoomThrough: 'toCamera', popOut: 'shrink'
 }
 
 export function TransitionsPanel(): JSX.Element {

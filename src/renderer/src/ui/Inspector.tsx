@@ -16,6 +16,8 @@ import { Icon, KIND_ICON } from './icons'
 import { ColorField } from './ColorField'
 import { EffectsPanel } from './EffectsPanel'
 import { Section } from './Section'
+import { CameraPathPanel } from './CameraPathPanel'
+import { ParticlesPanel } from './ParticlesPanel'
 
 const GROUPS: { title: string; props: AnimProp[]; step: number; camera?: boolean; object?: boolean; text?: boolean }[] = [
   { title: 'Text reveal', props: ['reveal'], step: 0.02, object: true, text: true },
@@ -122,8 +124,10 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
           </div>
         )}
       </Section>
+      {isCam && <CameraPathPanel obj={obj} />}
+      {obj.emitter && <ParticlesPanel obj={obj} />}
       {isCam && <Section id="background" title="Background" icon="image"><BackgroundControls /></Section>}
-      {!isCam && obj.kind !== 'image' && obj.kind !== 'text' && (
+      {!isCam && obj.kind !== 'image' && obj.kind !== 'text' && !obj.emitter && (
         <Section id="look" title="Look" icon="effects">
           <div className="prop-group">
             <label>{obj.textureId ? 'Tint' : 'Color'}</label>
