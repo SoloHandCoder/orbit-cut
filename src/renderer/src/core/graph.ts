@@ -728,6 +728,7 @@ export function makeEvaluator(graph: NodeGraph, t: number, world: World | null, 
 /** Every value block's current value, keyed `nodeId:handle`, for live display in the scripting window. */
 export function liveValues(graph: NodeGraph, t: number, world: World | null, fps = 30): Record<string, Val> {
   const { value, arg, memo } = makeEvaluator(graph, t, world, fps)
+  const { into } = graphIndex(graph)
   for (const node of graph.nodes) {
     const spec = NODE_SPECS[node.type]
     if (!spec) continue
@@ -739,6 +740,8 @@ export function liveValues(graph: NodeGraph, t: number, world: World | null, fps
       continue
     }
     for (const o of spec.outputs) value(node, o.id)
+    // What wired inputs read, so the block can show it next to the input.
+    for (const r of spec.rows) if (r.type && into.has(`${node.id}:${r.id}`)) memo.set(`${node.id}:in:${r.id}`, arg(node, r.id))
   }
   return Object.fromEntries(memo)
 }

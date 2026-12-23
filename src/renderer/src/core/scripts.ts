@@ -1,4 +1,4 @@
-import { defaultData, NODE_SPECS, objectRows, objectsUsed, type MotionKind } from './graph'
+import { defaultData, NODE_SPECS, objectRows, objectsUsed, tidyLayout, type MotionKind } from './graph'
 import type { GEdge, GNode, GNodeType, NodeGraph, Script, Variable, VarType } from './types'
 
 /** Motions you can start on an object with one click. */
@@ -328,6 +328,9 @@ export function recipeScript(kind: RecipeKind, obj: ObjInfo, mkId: MkId): { scri
       break
     }
   }
+  // Lay it out neatly along its arrows, whatever grid spots the blocks were given above.
+  const laid = tidyLayout(b, undefined, { origin: { x: 0, y: 0 }, gapX: 60, gapY: 30 })
+  for (const n of b.nodes) if (laid[n.id]) n.position = { x: Math.round(laid[n.id].x / 20) * 20, y: Math.round(laid[n.id].y / 20) * 20 }
   return { script: newScript(`${obj.name}: ${RECIPES[kind].label.toLowerCase()}`, mkId, b), variables: b.variables }
 }
 
