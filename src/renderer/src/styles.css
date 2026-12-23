@@ -79,8 +79,8 @@
   color-scheme: light;
 }
 :root[data-theme='light'], :root[data-theme='paper'] { --x: #d9443f; --y: #3c9a2e; --z: #2f7ad6; }
-:root[data-theme='light'] input:not([type='range']):not([type='checkbox']), :root[data-theme='light'] select, :root[data-theme='light'] .text-input,
-:root[data-theme='paper'] input:not([type='range']):not([type='checkbox']), :root[data-theme='paper'] select, :root[data-theme='paper'] .text-input { background-color: var(--raised); }
+:root[data-theme='light'] input:not([type='range']):not([type='checkbox']):not(.name-input), :root[data-theme='light'] select, :root[data-theme='light'] .text-input, :root[data-theme='light'] .name-input.boxed,
+:root[data-theme='paper'] input:not([type='range']):not([type='checkbox']):not(.name-input), :root[data-theme='paper'] select, :root[data-theme='paper'] .text-input, :root[data-theme='paper'] .name-input.boxed { background-color: var(--raised); }
 :root[data-theme='light'] .num:hover, :root[data-theme='paper'] .num:hover { background-color: var(--panel); }
 :root[data-theme='light'] { --shadow-pop: 0 18px 48px #1c1c2a33, 0 2px 8px #1c1c2a22; --shadow-soft: 0 6px 18px #1c1c2a22; }
 :root[data-theme='light'] .viewport { background: #d9d9e0; }
@@ -202,7 +202,7 @@ input[type='range'] { accent-color: var(--select); padding: 0; border: none; bac
 .viewport { position: relative; display: flex; align-items: center; justify-content: center; background: #0f1013; min-width: 0; min-height: 0; overflow: hidden; }
 .viewport-frame { position: relative; }
 .viewport-frame.camera { box-shadow: 0 0 0 1px var(--line-strong); }
-.viewport-badge { position: absolute; left: 12px; top: 10px; color: var(--muted); font-size: 11px; background: #16171bd9; padding: 3px 9px; border-radius: 20px; pointer-events: none; }
+.viewport-badge { position: absolute; left: 12px; top: 10px; color: #c9cad3; font-size: 11px; background: #16171bd9; padding: 3px 9px; border-radius: 20px; pointer-events: none; box-shadow: 0 0 0 1px #ffffff12; backdrop-filter: blur(4px); }
 .viewport-error { padding: 32px; text-align: left; }
 .viewport-error > div { max-width: 460px; }
 
@@ -1096,7 +1096,7 @@ body.resizing, body.resizing * { cursor: inherit; user-select: none; }
 /* ---- Command palette */
 .cmdk-bg { position: fixed; inset: 0; z-index: 95; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; background: #0007; animation: fade-in .12s ease-out; }
 .cmdk { width: min(620px, calc(100vw - 32px)); max-height: min(560px, 76vh); display: flex; flex-direction: column; background: var(--menu); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow-pop), 0 0 0 1px #0003; overflow: hidden; animation: pop-in .16s var(--ease); }
-.cmdk-search { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 52px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.cmdk-search { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 52px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .cmdk-search input { flex: 1; min-width: 0; height: 100%; border: none; background: none; font-size: var(--fs-lg); color: var(--text); padding: 0; }
 .cmdk-search input:focus { box-shadow: none !important; border: none; }
 .cmdk-list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; min-height: 0; }
@@ -1112,7 +1112,7 @@ body.resizing, body.resizing * { cursor: inherit; user-select: none; }
 .cmdk-where { flex: none; font-size: var(--fs-xs); color: var(--faint); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmdk-item kbd, .cmdk-search kbd { flex: none; color: var(--muted); }
 .cmdk-empty { padding: 28px 12px; text-align: center; color: var(--muted); }
-.cmdk-foot { display: flex; align-items: center; gap: 14px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--faint); }
+.cmdk-foot { flex: none; display: flex; align-items: center; gap: 14px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--faint); }
 .cmdk-foot kbd { font-size: 10px; padding: 1px 4px; margin-right: 2px; }
 
 /* ---- Toolbar search */

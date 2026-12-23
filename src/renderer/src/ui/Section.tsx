@@ -29,7 +29,7 @@ export function Section({ id, title, icon, aside, children }: { id: string; titl
   return (
     <section className={`sec ${closed ? 'closed' : ''}`} data-section={id}>
       <div className="sec-head">
-        <button className="sec-toggle" aria-expanded={!closed} onClick={() => toggle(id)} title={closed ? `Show ${title.toLowerCase()}` : `Fold ${title.toLowerCase()} away`}>
+        <button className="sec-toggle" aria-expanded={!closed} onClick={() => toggle(id)}>
           <Icon name="chevron" size={12} className="sec-chev" />
           {icon && <Icon name={icon} size={14} className="sec-icon" />}
           <span>{title}</span>

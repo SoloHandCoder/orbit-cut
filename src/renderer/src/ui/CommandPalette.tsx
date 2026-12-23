@@ -9,6 +9,7 @@ import type { MenuItem } from './Menu'
 import { addItems, objectMenu, sceneMenu } from './sceneMenus'
 import { openScripting, toggleFiles } from './dock/panels'
 import { SECTIONS, THEMES } from './settings/SettingsDialog'
+import { fuzzyScore } from './fuzzy'
 
 export type Command = { id: string; label: string; group: string; icon?: string; shortcut?: string; keywords?: string; checked?: boolean; run: () => void }
 
@@ -102,25 +103,6 @@ function buildCommands(onExport: () => void): Command[] {
   for (const z of [0.9, 1, 1.1, 1.25, 1.4]) add({ id: `zoom:${z}`, label: `Interface size › ${Math.round(z * 100)}%`, group: 'Settings', icon: 'zoom', checked: Math.abs(st.settings.uiScale - z) < 0.01, keywords: 'scale bigger smaller zoom', run: () => st.update({ uiScale: z }) })
   add({ id: 'reducemotion', label: st.settings.reduceMotion ? 'Turn reduced motion off' : 'Reduce motion', group: 'Settings', icon: 'gauge', keywords: 'animation', run: () => st.update({ reduceMotion: !st.settings.reduceMotion }) })
   return out
-}
-
-/** How well `q` matches `text`: letters in order, with a bonus at word starts and for runs. -1 when it doesn't. */
-export function fuzzyScore(q: string, text: string): number {
-  if (!q) return 0
-  const t = text.toLowerCase()
-  const direct = t.indexOf(q)
-  if (direct >= 0) return 1000 - direct * 2 - t.length * 0.1 + (direct === 0 || /[\s›]/.test(t[direct - 1]) ? 200 : 0)
-  let score = 0, ti = 0, run = 0
-  for (const ch of q) {
-    if (ch === ' ') continue
-    const found = t.indexOf(ch, ti)
-    if (found < 0) return -1
-    const start = found === 0 || /[\s›(]/.test(t[found - 1])
-    run = found === ti ? run + 1 : 0
-    score += 10 + (start ? 15 : 0) + run * 5 - Math.min(found - ti, 10)
-    ti = found + 1
-  }
-  return score - t.length * 0.1
 }
 
 function Highlight({ text, q }: { text: string; q: string }): JSX.Element {
