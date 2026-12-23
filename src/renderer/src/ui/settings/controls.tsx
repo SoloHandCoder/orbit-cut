@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 
 /** One settings row: label and explanation on the left, the control on the right. */
-export function Row({ label, hint, children, htmlFor }: { label: string; hint?: ReactNode; children: ReactNode; htmlFor?: string }): JSX.Element {
+export function Row({ label, hint, children, htmlFor, stack }: { label: string; hint?: ReactNode; children: ReactNode; htmlFor?: string; stack?: boolean }): JSX.Element {
   return (
-    <div className="set-row">
+    <div className={`set-row ${stack ? 'stack' : ''}`}>
       <div className="set-text">
         <label htmlFor={htmlFor}>{label}</label>
         {hint && <p>{hint}</p>}

@@ -5,6 +5,9 @@ import type { DockArea, Layout, PanelId } from '../../../../shared/settings'
 import { AREA_LABEL, AREAS, closePanel, movePanel, PANEL_LABEL, tabsOf } from './layout'
 import { Menu, type MenuItem } from '../Menu'
 import { ASSET_DRAG } from '../files'
+import { Icon } from '../icons'
+
+const PANEL_ICON: Record<PanelId | 'viewport', string> = { viewport: 'free', outliner: 'select', files: 'library', inspector: 'sliders', timeline: 'clock', scripting: 'nodes' }
 
 type Tab = PanelId | 'viewport'
 
@@ -151,6 +154,7 @@ function DockAreaView({ area, layout, panels, style, onTabDown, tabMenu }: {
               onDragEnter={(e) => t === 'outliner' && e.dataTransfer.types.includes(ASSET_DRAG) && show(t)}
               title={t === 'viewport' ? undefined : 'Drag to another side of the window to move it, or right-click for more'}
             >
+              <Icon name={PANEL_ICON[t]} size={13} />
               {PANEL_LABEL[t]}
             </button>
           ))}
