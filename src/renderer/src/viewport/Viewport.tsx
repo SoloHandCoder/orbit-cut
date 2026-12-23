@@ -18,6 +18,8 @@ import { playbackTick } from '../audio/playback'
 import { useSettings } from '../appSettings'
 import { fly, FLY_KEYS, flyStep } from './fly'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { useFeatures } from '../features'
+import { SafeZoneOverlay } from './SafeZones'
 
 /** Soft studio reflections so glossy and metal shapes have something to reflect. Built locally, no downloads. */
 function StudioLight(): null {
@@ -45,6 +47,8 @@ const freeCam = new THREE.PerspectiveCamera(45, 1, 0.05, 2000)
 ;(window as unknown as { __orbitFreeCam?: () => number[] }).__orbitFreeCam = () => freeCam.position.toArray()
 freeCam.position.set(7, 5, 11)
 freeCam.layers.enable(HELPER_LAYER)
+/** Where the free view's camera is, rounded (for adding it to a camera path). */
+export const freeViewPosition = (): [number, number, number] => [+freeCam.position.x.toFixed(3), +freeCam.position.y.toFixed(3), +freeCam.position.z.toFixed(3)]
 
 /**
  * Draws the view. Camera effects show in Camera view; the free view always shows the plain scene.
@@ -282,6 +286,8 @@ function Gizmo(): JSX.Element | null {
   const view = useStore((s) => s.view)
   const objects = useStore((s) => s.project.objects)
   const isCam = useStore((s) => s.selectedId === s.project.cameraId)
+  const camOnPath = useStore((s) => s.selectedId === s.project.cameraId && !!s.project.objects.find((o) => o.id === s.project.cameraId)?.camPath?.enabled)
+  const editingPath = useFeatures((s) => s.pathPoint !== null)
   const moveSnap = useSettings((s) => s.settings.moveSnap)
   const rotateSnap = useSettings((s) => s.settings.rotateSnap)
   const [target, setTarget] = useState<THREE.Object3D | undefined>()
@@ -291,6 +297,8 @@ function Gizmo(): JSX.Element | null {
     return () => cancelAnimationFrame(id)
   }, [selectedId, objects])
   if (!target || !selectedId || (view === 'camera' && isCam)) return null
+  // A camera on a path is placed by the path; its points have their own handles.
+  if (isCam && (camOnPath || editingPath)) return null
   // Until the new mesh is picked up, don't hold on to one that may have just been removed.
   if (meshRefs.get(selectedId) !== target || !target.parent) return null
 
@@ -438,6 +446,7 @@ export function Viewport(): JSX.Element {
             <b className="safe" />
           </div>
         )}
+        {view === 'camera' && !exporting && <SafeZoneOverlay />}
       </div>
       {showFps && !exporting && <FpsBadge />}
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}

@@ -11,17 +11,21 @@ import type { Resolved } from '../core/types'
 export interface FxValues {
   bloom: number; exposure: number; contrast: number; saturation: number; warmth: number
   vignette: number; grain: number; fringe: number; time: number
+  // Added in 0.9 (0 when missing).
+  blur?: number; glitch?: number; scanlines?: number; pixelate?: number; burn?: number
 }
 
 export const fxValues = (r: Resolved, time: number): FxValues => ({
   bloom: r.bloom, exposure: r.exposure, contrast: r.contrast, saturation: r.saturation, warmth: r.warmth,
-  vignette: r.vignette, grain: r.grain, fringe: r.fringe, time
+  vignette: r.vignette, grain: r.grain, fringe: r.fringe, time,
+  blur: r.blur ?? 0, glitch: r.glitch ?? 0, scanlines: r.scanlines ?? 0, pixelate: r.pixelate ?? 0, burn: r.burn ?? 0
 })
 
 /** True when any effect would change the picture. With none on, frames are rendered exactly as before. */
 export const fxActive = (v: FxValues): boolean =>
   v.bloom > 0.001 || Math.abs(v.exposure) > 0.001 || Math.abs(v.contrast) > 0.001 || Math.abs(v.saturation) > 0.001 ||
-  Math.abs(v.warmth) > 0.001 || v.vignette > 0.001 || v.grain > 0.001 || v.fringe > 0.001
+  Math.abs(v.warmth) > 0.001 || v.vignette > 0.001 || v.grain > 0.001 || v.fringe > 0.001 ||
+  (v.blur ?? 0) > 0.001 || (v.glitch ?? 0) > 0.001 || (v.scanlines ?? 0) > 0.001 || (v.pixelate ?? 0) > 0.001 || (v.burn ?? 0) > 0.001
 
 /** Color grading, vignette, grain and color fringe in one pass, on the finished (sRGB) picture. */
 const GradeShader = {
@@ -29,6 +33,7 @@ const GradeShader = {
     tDiffuse: { value: null as THREE.Texture | null },
     exposure: { value: 0 }, contrast: { value: 0 }, saturation: { value: 0 }, warmth: { value: 0 },
     vignette: { value: 0 }, grain: { value: 0 }, fringe: { value: 0 }, time: { value: 0 },
+    blur: { value: 0 }, glitch: { value: 0 }, scanlines: { value: 0 }, pixelate: { value: 0 }, burn: { value: 0 },
     res: { value: new THREE.Vector2(1, 1) }
   },
   vertexShader: /* glsl */ `
@@ -37,25 +42,69 @@ const GradeShader = {
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
     uniform float exposure, contrast, saturation, warmth, vignette, grain, fringe, time;
+    uniform float blur, glitch, scanlines, pixelate, burn;
     uniform vec2 res;
     varying vec2 vUv;
     float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+    // Soft blur: two rings of taps around the point, sized to the picture height.
+    vec4 sampleAt(vec2 uv) {
+      if (blur <= 0.0) return texture2D(tDiffuse, uv);
+      vec2 px = vec2(res.y / res.x, 1.0) * blur * 0.012;
+      vec4 acc = texture2D(tDiffuse, uv) * 0.2;
+      for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.785398;
+        vec2 d = vec2(cos(a), sin(a));
+        acc += texture2D(tDiffuse, uv + d * px * 0.5) * 0.05;
+        acc += texture2D(tDiffuse, uv + d.yx * vec2(1.0, -1.0) * px) * 0.05;
+      }
+      return acc;
+    }
     void main() {
-      vec2 d = vUv - 0.5;
-      vec4 base = texture2D(tDiffuse, vUv);
+      vec2 uv = vUv;
+      // Pixelate: snap to blocks up to 1/20 of the picture height.
+      if (pixelate > 0.0) {
+        float cells = mix(res.y, 20.0, pow(pixelate, 0.6));
+        vec2 cell = vec2(cells * res.x / res.y, cells);
+        uv = (floor(uv * cell) + 0.5) / cell;
+      }
+      // Glitch: bands of the picture jump sideways for a frame or two, in step with time.
+      float gShift = 0.0;
+      if (glitch > 0.0) {
+        float tick = floor(time * 14.0);
+        float band = floor(uv.y * mix(6.0, 28.0, rand(vec2(tick, 3.7))));
+        float on = step(1.0 - glitch * 0.55, rand(vec2(band, tick)));
+        gShift = (rand(vec2(band + 11.0, tick)) - 0.5) * 0.12 * glitch * on;
+        uv.x += gShift;
+      }
+      vec2 d = uv - 0.5;
+      vec4 base = sampleAt(uv);
       vec3 c = base.rgb;
-      if (fringe > 0.0) {
-        vec2 off = d * fringe * 0.025;
-        c.r = texture2D(tDiffuse, vUv + off).r;
-        c.b = texture2D(tDiffuse, vUv - off).b;
+      float split = fringe * 0.025 + abs(gShift) * 0.6 + glitch * 0.004;
+      if (split > 0.0) {
+        vec2 off = fringe > 0.0 ? d * fringe * 0.025 + vec2(gShift * 0.6, 0.0) : vec2(split, 0.0);
+        c.r = sampleAt(uv + off).r;
+        c.b = sampleAt(uv - off).b;
       }
       c *= exp2(exposure);
       c = (c - 0.5) * (1.0 + contrast) + 0.5;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(l), c, 1.0 + saturation);
       c += vec3(warmth * 0.09, warmth * 0.015, -warmth * 0.09);
-      float v = smoothstep(0.85, 0.25, length(d) * 1.35);
+      // Film burn: a warm light leak that drifts across one side of the frame.
+      if (burn > 0.0) {
+        vec2 leak = vec2(0.15 + 0.25 * sin(time * 0.7), 0.35 + 0.3 * sin(time * 0.43 + 1.3));
+        float k = smoothstep(0.75, 0.0, length((vUv - leak) * vec2(res.x / res.y * 0.8, 1.0)));
+        float flick = 0.85 + 0.15 * sin(time * 9.0 + sin(time * 23.0));
+        c += vec3(1.0, 0.45, 0.12) * k * burn * 0.9 * flick;
+        c += vec3(1.0, 0.8, 0.5) * pow(k, 3.0) * burn * 0.5;
+      }
+      float v = smoothstep(0.85, 0.25, length(vUv - 0.5) * 1.35);
       c *= mix(1.0, v, vignette);
+      // Scanlines: thin dark lines every few pixels, like an old screen.
+      if (scanlines > 0.0) {
+        float lines = max(120.0, res.y / 3.0);
+        c *= 1.0 - scanlines * 0.35 * (0.5 + 0.5 * cos(vUv.y * lines * 6.28318));
+      }
       c += (rand(floor(vUv * res) + fract(time * 7.31) * 113.0) - 0.5) * grain * 0.22;
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), base.a);
     }`
@@ -118,6 +167,11 @@ export class PostFx {
     u.vignette.value = v.vignette
     u.grain.value = v.grain
     u.fringe.value = v.fringe
+    u.blur.value = v.blur ?? 0
+    u.glitch.value = v.glitch ?? 0
+    u.scanlines.value = v.scanlines ?? 0
+    u.pixelate.value = v.pixelate ?? 0
+    u.burn.value = v.burn ?? 0
     u.time.value = v.time
     const size = this.composer.readBuffer
     u.res.value.set(size.width, size.height)

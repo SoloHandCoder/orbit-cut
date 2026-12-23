@@ -16,11 +16,14 @@ const api = {
   openProject: (): Promise<{ path: string; json: string } | null> => ipcRenderer.invoke('project:open'),
   saveProject: (a: { path?: string | null; json: string; name: string }): Promise<string | null> => ipcRenderer.invoke('project:save', a),
   importImages: (): Promise<{ name: string; dataUrl: string }[]> => ipcRenderer.invoke('images:import'),
-  exportChoosePath: (name: string): Promise<string | null> => ipcRenderer.invoke('export:choosePath', name),
+  /** Where to save an export. With a format, `name` should already end in its extension (a folder name for PNG frames). */
+  exportChoosePath: (name: string, format?: 'mp4' | 'draft' | 'gif' | 'png' | 'webm' | 'mov'): Promise<string | null> => ipcRenderer.invoke('export:choosePath', name, format),
+  /** Starts an export. Resolves to where it is really written (PNG frames get a new folder). */
   exportStart: (o: {
     path: string; width: number; height: number; fps: number; quality: 'high' | 'standard'
     audio?: { duration: number; clips: unknown[]; sounds: { id: string; dataUrl: string }[] }
-  }): Promise<void> => ipcRenderer.invoke('export:start', o),
+    format?: 'mp4' | 'draft' | 'gif' | 'png' | 'webm' | 'mov'; transparent?: boolean
+  }): Promise<string> => ipcRenderer.invoke('export:start', o),
   importAudio: (): Promise<{ name: string; dataUrl: string }[]> => ipcRenderer.invoke('audio:import'),
   importFont: (): Promise<{ name: string; dataUrl: string } | null> => ipcRenderer.invoke('font:import'),
   importModels: (): Promise<{ name: string; dataUrl: string }[]> => ipcRenderer.invoke('models:import'),

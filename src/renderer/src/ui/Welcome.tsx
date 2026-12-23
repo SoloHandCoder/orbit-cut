@@ -6,7 +6,7 @@ import type { RecoveryMeta } from '../../../shared/ipc'
 import { Icon } from './icons'
 import { ago } from './settings/SettingsDialog'
 
-const TEMPLATE_ICON: Record<TemplateId, string> = { blank: 'file', title: 'typeOn', kinetic: 'zoom', spin: 'spin' }
+const TEMPLATE_ICON: Partial<Record<TemplateId, string>> = { blank: 'file', title: 'typeOn', kinetic: 'zoom', spin: 'spin' }
 
 /** "C:\Users\me\Videos\clips\x.orbit" -> "…\Videos\clips": enough to tell projects apart. */
 export function shortFolder(p: string): string {
@@ -77,8 +77,8 @@ export function Welcome(): JSX.Element | null {
             <div className="templates">
               {TEMPLATES.map((t) => (
                 <button key={t.id} className="template" onClick={() => s.newFromTemplate(t.id)}>
-                  <span className={`template-art t-${t.id}`}><Icon name={TEMPLATE_ICON[t.id]} size={22} /></span>
-                  <strong>{t.name}</strong>
+                  <span className={`template-art t-${t.id}`}><Icon name={TEMPLATE_ICON[t.id] ?? t.icon ?? 'file'} size={22} /></span>
+                  <strong>{t.name}{t.aspect && <span className="t-aspect">{t.aspect}</span>}</strong>
                   <span className="muted">{t.blurb}</span>
                 </button>
               ))}

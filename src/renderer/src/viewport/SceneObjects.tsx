@@ -12,6 +12,8 @@ import { drawText, ensureFont, fontFamily, layoutText, worldSize, type TextLayou
 import { revealCount } from '../core/text'
 import { instantiate, loadModel, poseModel, type ModelInstance } from './models'
 import { dropPlayer, exportSeekers, getPlayer, seekExactly, videoTime } from './videos'
+import { EmitterMesh } from './Emitter'
+import { CameraPathHelper } from './CameraPathHelper'
 
 export const HELPER_LAYER = 1
 
@@ -385,6 +387,7 @@ function CameraRig({ obj, showHelper }: { obj: SceneObject; showHelper: boolean 
         </mesh>
       </group>
       <primitive object={line} visible={showHelper} />
+      {obj.camPath && <CameraPathHelper obj={obj} show={showHelper} />}
     </>
   )
 }
@@ -407,6 +410,7 @@ function Thing({ obj, cloneId }: { obj: SceneObject; cloneId?: string }): JSX.El
   if (obj.kind === 'text') return <TextMesh obj={obj} cloneId={cloneId} />
   if (obj.kind === 'model') return <ModelMesh obj={obj} cloneId={cloneId} />
   if (obj.kind === 'video') return <VideoMesh obj={obj} cloneId={cloneId} />
+  if (obj.kind === 'particles' && obj.emitter) return <EmitterMesh obj={obj} cloneId={cloneId} helperLayer={HELPER_LAYER} refs={meshRefs} />
   return <ObjectMesh obj={obj} cloneId={cloneId} />
 }
 

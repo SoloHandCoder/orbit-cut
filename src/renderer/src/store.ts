@@ -197,7 +197,12 @@ export function pickForMenu(id: string): void {
 }
 
 /** One video to export: its shape, size, frame rate, quality and where it goes. */
-export interface ExportJobSpec { id: string; aspect: Aspect; res: '720p' | '1080p' | '4K' | number; fps: number; quality: 'high' | 'standard'; path: string }
+export interface ExportJobSpec {
+  id: string; aspect: Aspect; res: '720p' | '1080p' | '4K' | number; fps: number; quality: 'high' | 'standard'; path: string
+  // Added in 0.9: the kind of file (MP4 when missing) and a see-through background.
+  format?: import('./core/exportFormats').ExportFormat
+  transparent?: boolean
+}
 
 /** The selected objects: several when picked with Ctrl/Shift, else just the selected one. */
 export function selectionOf(s: { selectedId: string | null; selectedIds: string[] }): string[] {

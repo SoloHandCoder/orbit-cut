@@ -15,6 +15,8 @@ import { TextControls } from './TextControls'
 import { Icon, KIND_ICON } from './icons'
 import { ColorField } from './ColorField'
 import { EffectsPanel } from './EffectsPanel'
+import { CameraPathPanel } from './CameraPathPanel'
+import { ParticlesPanel } from './ParticlesPanel'
 
 const GROUPS: { title: string; props: AnimProp[]; step: number; camera?: boolean; object?: boolean; text?: boolean }[] = [
   { title: 'Text reveal', props: ['reveal'], step: 0.02, object: true, text: true },
@@ -74,6 +76,8 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
           </div>
         </div>
       ))}
+      {isCam && <CameraPathPanel obj={obj} />}
+      {obj.emitter && <ParticlesPanel obj={obj} />}
       {isCam && <BackgroundControls />}
       {isCam && (
         <div className="prop-group">
@@ -95,7 +99,7 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
           </select>
         </div>
       )}
-      {!isCam && obj.kind !== 'image' && obj.kind !== 'text' && (
+      {!isCam && obj.kind !== 'image' && obj.kind !== 'text' && !obj.emitter && (
         <div className="prop-group">
           <label>{obj.textureId ? 'Tint' : 'Color'}</label>
           <ColorField label={obj.textureId ? 'Tint' : 'Color'} showHex value={obj.color} onBegin={beginEdit} onChange={(c) => updateObject(obj.id, (o) => ({ ...o, color: c }), false)} />
@@ -112,7 +116,7 @@ function ObjectProperties({ obj }: { obj: SceneObject }): JSX.Element {
           </div>
         </div>
       )}
-      {obj.kind === 'particles' && <p className="hint">A field of stars to fly the camera through. Scale spreads it out, Opacity dims it. Add Flicker in Motion for twinkling.</p>}
+      {obj.kind === 'particles' && !obj.emitter && <p className="hint">A field of stars to fly the camera through. Scale spreads it out, Opacity dims it. Add Flicker in Motion for twinkling.</p>}
     </>
   )
 }

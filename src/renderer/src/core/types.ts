@@ -1,7 +1,9 @@
 export const ANIM_PROPS = [
   'px', 'py', 'pz', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz', 'opacity', 'fov', 'tx', 'ty', 'tz', 'reveal',
   // Camera effects (post-processing), keyframed like anything else.
-  'bloom', 'exposure', 'contrast', 'saturation', 'warmth', 'vignette', 'grain', 'fringe'
+  'bloom', 'exposure', 'contrast', 'saturation', 'warmth', 'vignette', 'grain', 'fringe',
+  // Added in 0.9: more camera effects.
+  'blur', 'glitch', 'scanlines', 'pixelate', 'burn'
 ] as const
 export type AnimProp = (typeof ANIM_PROPS)[number]
 
@@ -13,17 +15,19 @@ export const PROP_LABELS: Record<AnimProp, string> = {
   tx: 'Look at X', ty: 'Look at Y', tz: 'Look at Z',
   reveal: 'Text reveal',
   bloom: 'Bloom', exposure: 'Exposure', contrast: 'Contrast', saturation: 'Saturation', warmth: 'Warmth',
-  vignette: 'Vignette', grain: 'Film grain', fringe: 'Color fringe'
+  vignette: 'Vignette', grain: 'Film grain', fringe: 'Color fringe',
+  blur: 'Blur', glitch: 'Glitch', scanlines: 'Scanlines', pixelate: 'Pixelate', burn: 'Film burn'
 }
 
 /** Effect props: only the camera uses them. */
-export const EFFECT_PROPS = ['bloom', 'exposure', 'contrast', 'saturation', 'warmth', 'vignette', 'grain', 'fringe'] as const
+export const EFFECT_PROPS = ['bloom', 'exposure', 'contrast', 'saturation', 'warmth', 'vignette', 'grain', 'fringe', 'blur', 'glitch', 'scanlines', 'pixelate', 'burn'] as const
 export type EffectProp = (typeof EFFECT_PROPS)[number]
 
 export const DEFAULT_VALUES: Record<AnimProp, number> = {
   px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1,
   opacity: 1, fov: 50, tx: 0, ty: 0, tz: 0, reveal: 1,
-  bloom: 0, exposure: 0, contrast: 0, saturation: 0, warmth: 0, vignette: 0, grain: 0, fringe: 0
+  bloom: 0, exposure: 0, contrast: 0, saturation: 0, warmth: 0, vignette: 0, grain: 0, fringe: 0,
+  blur: 0, glitch: 0, scanlines: 0, pixelate: 0, burn: 0
 }
 
 /** Cubic-bezier speed curve, same convention as CSS cubic-bezier(x1,y1,x2,y2). */
@@ -184,6 +188,73 @@ export interface SceneObject {
   tracks: Tracks
   /** Only in files from before 0.7: the object's own script. Turned into a project script on load. */
   graph?: NodeGraph
+  /** Camera only (0.9): a curved path the camera flies along. Missing = keyframes only. */
+  camPath?: CameraPath
+  /** Particle emitters (0.9): kind 'particles' with this set emits; without it the object is the star field. */
+  emitter?: EmitterSettings
+}
+
+/** How the camera aims while it flies a path. */
+export type PathLook = 'target' | 'ahead' | 'keys'
+
+/** A smooth curve through `points` that the camera flies along between `start` and `end` seconds. */
+export interface CameraPath {
+  enabled: boolean
+  points: Vec3[]
+  start: number
+  end: number
+  /** Speed along the path over time (same curves as keyframes). */
+  ease: Ease
+  /** target: keeps an object in the middle; ahead: looks where it is going; keys: the usual Looks at. */
+  look: PathLook
+  /** The object to look at when `look` is 'target'. */
+  lookAtId?: string | null
+  /** Back to the first point at the end. */
+  closed?: boolean
+}
+
+export const EMITTER_PRESETS = ['confetti', 'sparks', 'snow', 'dust', 'bubbles', 'hearts'] as const
+export type EmitterPreset = (typeof EMITTER_PRESETS)[number]
+export type ParticleShape = 'paper' | 'dot' | 'ring' | 'streak' | 'heart'
+
+/** Everything about a particle emitter. Particles are worked out from time alone, so preview and export match. */
+export interface EmitterSettings {
+  preset: EmitterPreset
+  shape: ParticleShape
+  /** New particles per second. */
+  rate: number
+  /** Particles let out at once at `start`. */
+  burst: number
+  /** Starting speed, units per second. */
+  speed: number
+  /** 0 = straight up (along the emitter's Y), 1 = in every direction. */
+  spread: number
+  /** Pull down per second² (negative floats up). */
+  gravity: number
+  /** Sideways push per second². */
+  wind: number
+  /** Slows particles down; 0 = none. */
+  drag: number
+  /** Seconds each particle lives. */
+  lifetime: number
+  /** Particle size in scene units. */
+  size: number
+  /** 0..1: how much sizes differ. */
+  sizeVariation: number
+  /** Particles pick from these colors. */
+  colors: string[]
+  /** Width of the area particles start from (a box this wide and deep). */
+  area: number
+  /** Turning and tumbling, 0..1. */
+  spin: number
+  /** Side-to-side drift, like snow, 0..1. */
+  wobble: number
+  /** Glow (adds light) instead of covering what is behind. */
+  additive: boolean
+  /** When emitting starts and stops, in seconds (end 0 or less = until the end). */
+  start: number
+  end: number
+  seed: number
 }
 
 /** The three kinds of file kept in Project files. */
