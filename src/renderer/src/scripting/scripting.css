@@ -268,7 +268,7 @@
   box-shadow: 0 6px 18px #0005;
 }
 .sw .gnote.selected { border-color: var(--select); box-shadow: 0 0 0 1.5px var(--select), 0 6px 18px #0005; }
-.sw .gnote-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 24px; padding: 0 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: color-mix(in srgb, var(--note) 75%, var(--text)); }
+.sw .gnote-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 24px; padding: 0 8px; font-size: 10.5px; font-weight: 700; color: color-mix(in srgb, var(--note) 75%, var(--text)); }
 .sw .gnote textarea {
   flex: 1;
   min-height: 0;
@@ -367,7 +367,7 @@
 .sw .bs-search { padding: 10px 12px; }
 .sw .bs-search input { font-size: 13.5px; }
 .sw .bs-list { padding: 4px 5px 6px; }
-.sw .bs-group { padding: 9px 8px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--faint); }
+.sw .bs-group { padding: 9px 8px 4px; font-size: 12px; font-weight: 600; color: var(--faint); }
 .sw .bs-item { grid-template-columns: 24px 1fr; column-gap: 10px; padding: 5px 8px; border-radius: 7px; }
 .sw .bs-icon { grid-row: span 2; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--k, var(--muted)); background: color-mix(in srgb, var(--k, var(--muted)) 15%, transparent); }
 .sw .bs-item svg { margin: 0; grid-row: auto; color: inherit; }
@@ -382,5 +382,5 @@
 .sw .palette-list.compact .palette-item .pi-icon { width: 20px; height: 20px; }
 .sw .palette-list:not(.compact) .palette-item:not(.block) { --k: var(--select); }
 .sw .palette-list.compact .palette-item { --k: var(--k-motion); }
-.sw .sw-palette h4 { margin: 16px 2px 6px; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--faint); }
+.sw .sw-palette h4 { margin: 16px 2px 6px; font-size: 12.5px; font-weight: 600; color: var(--faint); }
 .sw .palette-search { margin: 12px 0 2px; height: 32px; border-radius: 8px; }

@@ -33,12 +33,14 @@
 
 - **Simple on purpose.** One window, a timeline you already understand, and right-click menus that add things
   where you clicked. No modelling, no node trees you have to learn before you can make anything.
-- **Looks good fast.** 32 one-click transitions, 13 text styles, camera looks like Neon night and Retro film,
-  and a CapCut-style speed curve on every move.
+- **Looks good fast.** 43 one-click transitions, 13 text styles, 14 camera looks like Neon night and VHS,
+  confetti and sparks, camera paths you draw, and a CapCut-style speed curve on every move.
 - **Real video out.** Every frame is rendered in full and encoded by ffmpeg, so the MP4 never stutters,
-  in any shape (9:16, 16:9, 1:1 or your own), up to 8K and 120 fps.
+  in any shape (9:16, 16:9, 1:1 or your own), up to 8K and 120 fps. Or export a GIF, PNG frames, or a
+  see-through video to lay over footage in CapCut.
 - **Scripting when you want it.** Visual blocks with arrows for the repeating stuff: blink, count up, clone,
   wait until something happens, react to the beat.
+- **Find anything with Ctrl+P.** Type what you want to do and press Enter.
 - **Free, and it keeps itself up to date.**
 
 <p align="center">
@@ -84,12 +86,20 @@
     <td><b>Export your way.</b> Any shape, size and frame rate, with a file size and time estimate, and a queue.</td>
   </tr>
   <tr>
+    <td><img src="docs/media/camera-path.png" alt="A curved camera path flying past three shapes, with its settings"></td>
+    <td><img src="docs/media/particles.png" alt="Confetti bursting behind a gradient title, with the particle settings"></td>
+  </tr>
+  <tr>
+    <td><b>Camera paths.</b> Draw a curve in the 3D view, or start from Orbit around, Fly through or Swoop reveal.</td>
+    <td><b>Particles.</b> Confetti, sparks, snow, dust, bubbles and hearts that match exactly in every export.</td>
+  </tr>
+  <tr>
     <td><img src="docs/media/move-panels.png" alt="Dragging the Project files tab to the right side of the window"></td>
     <td><img src="docs/media/theme-light.png" alt="The editor in the Light theme"></td>
   </tr>
   <tr>
     <td><b>Your layout.</b> Drag any panel's tab to another side, or put scripting next to the 3D view.</td>
-    <td><b>Themes.</b> Graphite, Midnight, Studio grey, Black and Light, with your own accent color.</td>
+    <td><b>Themes.</b> Graphite, Midnight, Studio grey, Black, Dusk, Light and Paper, with your own accent color.</td>
   </tr>
 </table>
 
@@ -120,14 +130,22 @@
 - **Fly around the free view** like in a game: hold the right mouse button and use **W A S D**, **Q** and **E**
   for down and up, and **Shift** to go faster.
 - **Effects** on the camera: glow, exposure, contrast, saturation, warmth, vignette, film grain and color fringe.
-  Looks: Dreamy glow, Cinematic, Neon night, Retro film, Black and white and Glitchy.
+  Plus blur, glitch, scanlines, pixelate and film burn. 14 looks, including Dreamy glow, Cinematic, Neon night,
+  VHS, Teal and orange, Vaporwave, Light leak, Noir and Arcade.
+- **Camera paths:** draw a curved path in the free view and drag its points. Choose when it runs, how it eases,
+  and whether the camera looks at an object or where it's going. Ready moves: Orbit around, Fly through,
+  Crane up, Push in and Swoop reveal.
+- **Safe zones** (right-click the 3D view) show where TikTok, Shorts, Reels and YouTube cover the frame.
 
 ### Animation
 - **Keyframes:** with Auto-key on, changing any value at a new time sets a keyframe.
 - **Speed curves:** click between two keyframes and shape the move with a curve, CapCut style. 11 presets,
   including overshoot and wind-up.
-- **32 transitions:** fly in, drop, rise, slide, spin, zoom punch, pop, elastic pop, flip, swing, stretch, roll,
-  unfold, tilt up, fade, and their take-out partners, plus type on and type off for text.
+- **43 transitions:** fly in, drop, rise, slide, spin, spiral, zoom punch, zoom through, pop, elastic pop, bounce,
+  flip, swing, stretch, roll, unfold, tilt up, glitch, flicker, fade, and their take-out partners, plus type on,
+  type off and typewriter pop for text.
+- **Particles:** confetti, sparks, snow, floating dust, bubbles and hearts, with control over shape, colors, glow,
+  amount, speed, gravity, wind, lifetime and size.
 - **Motions** that run on their own: spin, float, pulse, wobble, orbit, shake, bounce, heartbeat, flicker and sway.
 - **A timeline with no end.** Drag the End marker to trim. Videos can be up to an hour long.
 - **Pick several things** with Ctrl- or Shift-click and move, copy, hide or animate them together, or give them
@@ -164,11 +182,17 @@ and add blocks.
 - **Objects:** show, hide, set color, text or texture, move, turn, resize, set or change any property, start or stop
   a motion, clone (up to 200 copies) and reset.
 - **Variables:** numbers, true/false, colors, text, positions and objects. Every input has a slot to drop one in.
+- **Smooth changes:** glide to a place, angle, size, color or any value over time, with a choice of easing.
+- **Camera blocks:** point the camera at something, zoom it, or make an object face another.
 - **Recipes** start you off with whole scripts, and **right-click the canvas** (or Shift+A) to search for any block.
+  Drop a wire on empty space and the search shows only blocks that fit.
+- **Editing:** copy, paste and duplicate blocks (even into another script), box-select, sticky notes, frames,
+  Tidy up, a minimap and snap to grid. Wires light up as events fire, and blocks with a problem get a badge
+  that explains it.
 
 Scripts run frame by frame from the start, so scrubbing, playback and the exported MP4 always match.
 
-<img src="docs/media/scripting.png" alt="The Row of copies script: On start, Wait, Clone, Move by and If, with arrows between them">
+<img src="docs/media/scripting.png" alt="A script that makes a row of copies do the wave, with live values and lit wires">
 
 ### Export
 - **Shape:** Wide 16:9, Tall 9:16, Square 1:1, or **Custom**: type your own, like 4:5 or 21:9.
@@ -179,6 +203,8 @@ Scripts run frame by frame from the start, so scrubbing, playback and the export
 - **While it runs:** time left, frames per second, the file so far, CPU and memory use, and which graphics card and
   video encoder are working.
 - **Uses your graphics card's video encoder** (NVIDIA, Intel or AMD) when it finds one, or the CPU.
+- **Formats:** MP4, a fast half-size Draft MP4, GIF, PNG frames, and see-through WebM or MOV (ProRes 4444)
+  for laying over other footage.
 - **Export queue:** line up a wide, a tall and a square version and press **Export all**.
 
 <img src="docs/media/export-queue.png" alt="Export dialog with three videos in the queue">
@@ -187,7 +213,7 @@ Scripts run frame by frame from the start, so scrubbing, playback and the export
 Open with the gear or Ctrl+,.
 
 - **Updates:** check now, check on start, download automatically, and the release notes.
-- **Appearance:** five themes, an accent color, interface size (or Ctrl+= / Ctrl+-), reduce motion, and reset the panel layout.
+- **Appearance:** seven themes, an accent color, interface size (or Ctrl+= / Ctrl+-), reduce motion, and reset the panel layout.
 - **General:** autosave, the start screen and recent projects.
 - **Editor:** the speed curve new keyframes start with, auto-key, snapping, grid and guides, flying speed,
   following the playhead, and asking before deleting.
@@ -199,6 +225,8 @@ Open with the gear or Ctrl+,.
 <img src="docs/media/settings.png" alt="Settings on the Appearance page with the Midnight theme and a cyan accent">
 
 ### And also
+- **Command palette** (Ctrl+P): search over 100 actions, every Settings page and every object.
+- Start-screen templates for TikTok, Shorts, YouTube and Instagram.
 - A start screen with recent projects and templates, and crash recovery if the app ever closes before you saved.
 - Projects save as `.orbit` files with every picture, video, model, font and sound inside.
 - Undo and redo for everything, and a prompt before closing with unsaved changes.
@@ -235,6 +263,7 @@ Open with the gear or Ctrl+,.
 | Ctrl+S / Ctrl+O / Ctrl+N | Save / open / new |
 | Ctrl+D | Duplicate |
 | Ctrl+E | Export |
+| Ctrl+P | Command palette: search every action |
 | Ctrl+K | Open scripting |
 | Shift+A | Search for a block (scripting) |
 
