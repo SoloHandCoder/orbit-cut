@@ -149,6 +149,12 @@ export type GNodeType =
   | 'spin' | 'bob' | 'pulse' | 'wobble' | 'orbit' | 'shake' | 'bounce' | 'heartbeat' | 'flicker' | 'sway'
   // only in files from before 0.7, converted on load
   | 'output' | 'colorOut' | 'visibleOut' | 'setColorVar'
+  // 0.9 scripting: smooth changes, camera, timers, clones, more math and text, notes and frames
+  | 'glideTo' | 'glideTurn' | 'glideSize' | 'glideProp' | 'glideColor' | 'lookAt' | 'cameraLookAt' | 'cameraZoom'
+  | 'resetTimer' | 'forEachClone' | 'deleteAllClones'
+  | 'stopwatch' | 'lerp' | 'mapRange' | 'ease' | 'progress' | 'oscillate' | 'randomInt' | 'randomChoice' | 'mod'
+  | 'formatNumber' | 'textFormat' | 'beatPhase' | 'cloneCount'
+  | 'note' | 'frame'
 
 export type OutputTarget = AnimProp | 'scale'
 

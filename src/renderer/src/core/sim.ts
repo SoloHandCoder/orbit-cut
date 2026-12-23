@@ -1,6 +1,6 @@
-import { shiftColor } from './color'
+import { mixColors, shiftColor } from './color'
 import {
-  beatsUpTo, coerce, makeEvaluator, MOTION_TARGETS, NODE_SPECS, objVal, setBeatTimes, toColor, toNum, toObj, toText, toVec, truthy, waveValue,
+  beatsUpTo, coerce, easeValue, makeEvaluator, MOTION_TARGETS, NODE_SPECS, objVal, setBeatTimes, toColor, toNum, toObj, toText, toVec, truthy, waveValue,
   type MotionKind, type Val, type World
 } from './graph'
 import { sampleTrack } from './tracks'
@@ -33,6 +33,9 @@ export interface SimInput {
 }
 
 export interface Motion { kind: MotionKind; amount: number; speed: number; start: number }
+/** A smooth change from Glide…: `p` goes from `from` to `to` between `start` and `start + dur` seconds. */
+export interface Tween { p: AnimProp; from: number; to: number; start: number; dur: number; ease: string }
+export interface ColorTween { from: string; to: string; start: number; dur: number; ease: string }
 
 /** What scripts have done to one object (or clone). */
 export interface ObjState {
@@ -49,6 +52,9 @@ export interface ObjState {
   /** An image id, or '' for no texture. */
   texture?: string
   textureTiles?: number
+  /** Glides in progress (or finished: `set` then holds where they ended). */
+  tweens?: Tween[]
+  colorTween?: ColorTween
 }
 
 export interface SimState {
@@ -70,6 +76,12 @@ export interface SimState {
    * frame-by-frame repeats); `end` is the last frame of a Repeat for.
    */
   pending: { s: string; n: string; tick: number; until?: 'wait' | 'repeat' | 'while' | 'for'; end?: number }[]
+  /** Which round each For each clone block is on. */
+  loop: Record<string, number>
+  /** When each stopwatch was last reset, by lower-case name. */
+  timers: Record<string, number>
+  /** Blocks that ran (or events that fired) on the latest frame, for highlighting in the scripting window. */
+  ran: string[]
 }
 
 const EVENT_ORDER: Partial<Record<GNodeType, number>> = { onStart: 0, atTime: 1, everySeconds: 2, onBeat: 3, whenTrue: 4, everyFrame: 5 }
@@ -99,7 +111,7 @@ export function initialVar(v: Variable): Val {
 export function initialState(input: Pick<SimInput, 'variables'>): SimState {
   const vars: Record<string, Val> = {}
   for (const v of input.variables ?? []) vars[v.id] = initialVar(v)
-  return { vars, obj: {}, cond: {}, clones: {}, ever: [], made: {}, last: '', pending: [] }
+  return { vars, obj: {}, cond: {}, clones: {}, ever: [], made: {}, last: '', pending: [], loop: {}, timers: {}, ran: [] }
 }
 
 const cloneState = (s: SimState): SimState => structuredClone(s)
@@ -131,10 +143,13 @@ export function resolveObject(obj: Pick<SimObject, 'visible' | 'base' | 'tracks'
     for (const p of ANIM_PROPS) {
       const set = st.set[p]
       if (set !== undefined) r[p] = set
-      r[p] += (st.add[p] ?? 0) + (st.off[p] ?? 0) + (mo?.[p] ?? 0)
     }
+    if (st.tweens) for (const tw of st.tweens) if (t < tw.start + tw.dur) r[tw.p] = tw.from + (tw.to - tw.from) * easeValue(tw.ease, (t - tw.start) / tw.dur)
+    for (const p of ANIM_PROPS) r[p] += (st.add[p] ?? 0) + (st.off[p] ?? 0) + (mo?.[p] ?? 0)
     if (st.visible !== undefined) r.visible = st.visible
     if (st.color) r.color = st.color
+    const ct = st.colorTween
+    if (ct && t < ct.start + ct.dur) r.color = mixColors(ct.from, ct.to, easeValue(ct.ease, (t - ct.start) / ct.dur))
     if (st.text !== undefined) r.text = st.text
     if (st.texture !== undefined) {
       r.texture = st.texture
@@ -206,11 +221,25 @@ function makeWorld(p: Prepared, state: SimState, time: number): World {
       return !o ? '' : isCloneId(id) ? `${o.name} copy ${id.split('~')[1]}` : o.name
     },
     lastClone: state.last,
-    made: state.made
+    made: state.made,
+    loop: state.loop,
+    timers: state.timers,
+    clones: state.clones
   }
 }
 
 const freshObj = (): ObjState => ({ set: {}, add: {}, off: {}, motions: [] })
+
+/**
+ * Rotation (degrees, applied X then Y then Z as in the 3D view) that turns an object's front (+Z) to
+ * face the unit direction (x, y, z), staying upright.
+ */
+export function lookAngles(x: number, y: number, z: number): [number, number, number] {
+  const c = (z >= 0 ? 1 : -1) * Math.sqrt(Math.max(0, 1 - x * x))
+  const deg = 180 / Math.PI
+  if (Math.abs(c) < 1e-9) return [0, (x > 0 ? 90 : -90), 0]
+  return [Math.atan2(-y / c, z / c) * deg, Math.atan2(x, c) * deg, 0]
+}
 
 /** Advances `state` (in place) by running everything that happens on frame `tick`. */
 function step(p: Prepared, state: SimState, tick: number): void {
@@ -220,6 +249,7 @@ function step(p: Prepared, state: SimState, tick: number): void {
   const eps = 1e-6
   const world = makeWorld(p, state, time)
   let budget = STEP_BUDGET
+  state.ran = []
 
   const objState = (id: string): ObjState => (state.obj[id] ??= freshObj())
   const exists = (id: string): boolean => !!id && (p.objects.has(id) || id in state.clones)
@@ -248,6 +278,7 @@ function step(p: Prepared, state: SimState, tick: number): void {
     const sc = p.scripts.get(sid)
     const node = sc?.byId.get(id)
     if (!sc || !node || !NODE_SPECS[node.type]?.flowIn) return
+    state.ran.push(id)
     const E = makeEvaluator(sc.script, time, world, fps)
     const arg = (k: string): Val => E.arg(node, k)
     const num = (k: string): number => toNum(arg(k))
@@ -266,6 +297,33 @@ function step(p: Prepared, state: SimState, tick: number): void {
         st.set[q] = v[i]
         st.add[q] = 0
       })
+      if (st.tweens) st.tweens = st.tweens.filter((tw) => !props.includes(tw.p))
+    }
+    /** Starts a glide of `props` to `v`; returns how many frames it takes (0: it jumped there). */
+    const glide = (props: AnimProp[], v: number[], seconds: number): number => {
+      if (!exists(target) || !props.length) return 0
+      const frames = Math.round(seconds * fps)
+      if (frames <= 0) {
+        setTo(props, v)
+        return 0
+      }
+      const st = objState(target)
+      const now = resolveObject(baseOf(p, target)!, target, state, time, false)
+      const dur = frames / fps
+      const ease = String(d.ease ?? 'smooth')
+      const rest = (st.tweens ?? []).filter((tw) => !props.includes(tw.p) && time < tw.start + tw.dur)
+      st.tweens = [...rest, ...props.map((q, i) => ({ p: q, from: now[q] - (st.off[q] ?? 0), to: v[i], start: time, dur, ease }))]
+      props.forEach((q, i) => {
+        st.set[q] = v[i]
+        st.add[q] = 0
+      })
+      return frames
+    }
+    /** Glides pause the chain until they finish, then carry on. */
+    const afterGlide = (frames: number): boolean => {
+      if (frames <= 0) return false
+      state.pending.push({ s: sid, n: id, tick: tick + frames })
+      return true
     }
     const propList = (prop: string): AnimProp[] => (prop === 'scale' ? SCALE : (ANIM_PROPS as readonly string[]).includes(prop) ? [prop as AnimProp] : [])
     const v = String(d.var ?? '')
@@ -374,6 +432,56 @@ function step(p: Prepared, state: SimState, tick: number): void {
       case 'deleteClone':
         if (target in state.clones) delete state.clones[target]
         break
+      case 'deleteAllClones': {
+        const root = cloneOf(target)
+        for (const [c, of] of Object.entries(state.clones)) if (of === root) delete state.clones[c]
+        break
+      }
+      case 'forEachClone': {
+        const root = cloneOf(target)
+        const list = Object.keys(state.clones).filter((c) => state.clones[c] === root)
+        list.forEach((c, i) => {
+          if (budget <= 0) return
+          state.made[node.id] = c
+          state.loop[node.id] = i + 1
+          follow(sid, id, 'loop')
+        })
+        break
+      }
+
+      // smooth changes
+      case 'glideTo': if (afterGlide(glide(POS, toVec(arg('to')), num('seconds')))) return; break
+      case 'glideTurn': if (afterGlide(glide(ROT, toVec(arg('to')), num('seconds')))) return; break
+      case 'glideSize': { const s = num('size'); if (afterGlide(glide(SCALE, [s, s, s], num('seconds')))) return; break }
+      case 'glideProp': { const ps = propList(String(d.prop)); if (afterGlide(glide(ps, ps.map(() => num('value')), num('seconds')))) return; break }
+      case 'cameraZoom': if (afterGlide(glide(['fov'], [num('fov')], num('seconds')))) return; break
+      case 'glideColor': {
+        if (!exists(target)) break
+        const st = objState(target)
+        const to = toColor(arg('color'), '#ffffff')
+        const frames = Math.round(num('seconds') * fps)
+        if (frames > 0) {
+          const from = world.resolve(target)?.color ?? '#ffffff'
+          st.colorTween = { from, to, start: time, dur: frames / fps, ease: String(d.ease ?? 'smooth') }
+        } else delete st.colorTween
+        st.color = to
+        if (afterGlide(frames)) return
+        break
+      }
+      case 'lookAt': {
+        const me = exists(target) ? world.resolve(target) : null
+        if (!me) break
+        const at = toVec(arg('at'))
+        const dx = at[0] - me.px, dy = at[1] - me.py, dz = at[2] - me.pz
+        const len = Math.hypot(dx, dy, dz)
+        if (len < 1e-9) break
+        setTo(ROT, d.how === 'side' ? [0, (Math.atan2(dx, dz) * 180) / Math.PI, 0] : lookAngles(dx / len, dy / len, dz / len))
+        break
+      }
+      case 'cameraLookAt': setTo(['tx', 'ty', 'tz'], toVec(arg('at'))); break
+
+      // timers
+      case 'resetTimer': state.timers[String(d.name ?? '').trim().toLowerCase()] = time; break
       case 'resetObject':
         if (!exists(target)) break
         if (isCloneId(target)) state.obj[target] = { set: state.obj[target]?.set ?? {}, add: {}, off: {}, motions: [] }
@@ -411,7 +519,10 @@ function step(p: Prepared, state: SimState, tick: number): void {
       }
       case 'broadcast': {
         const key = String(d.message ?? '').trim().toLowerCase()
-        for (const l of p.listeners.get(key) ?? []) follow(l.s, l.n, 'then')
+        for (const l of p.listeners.get(key) ?? []) {
+          state.ran.push(l.n)
+          follow(l.s, l.n, 'then')
+        }
         break
       }
     }
@@ -478,7 +589,10 @@ function step(p: Prepared, state: SimState, tick: number): void {
           break
         }
       }
-      if (fire) follow(sid, ev.id, 'then')
+      if (fire) {
+        state.ran.push(ev.id)
+        follow(sid, ev.id, 'then')
+      }
     }
   }
 }

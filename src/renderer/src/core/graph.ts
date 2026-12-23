@@ -2,7 +2,7 @@ import { mixColors } from './color'
 import { ANIM_PROPS, EFFECT_PROPS, PROP_LABELS, type GNode, type GNodeType, type NodeGraph, type Resolved, type VarType, type Vec3 } from './types'
 
 /** What a block is for. Decides its look and its palette group. */
-export type NodeKind = 'event' | 'action' | 'object' | 'logic' | 'variable' | 'motion' | 'math' | 'text'
+export type NodeKind = 'event' | 'action' | 'object' | 'logic' | 'variable' | 'motion' | 'math' | 'text' | 'camera' | 'note'
 
 /** What a wire carries. `any` takes everything. */
 export type PortType = 'number' | 'bool' | 'color' | 'text' | 'vector' | 'object' | 'any'
@@ -33,8 +33,12 @@ export interface NodeSpec {
   flowOuts?: { id: string; label: string }[]
   /** Which variables the `var` field may pick. */
   varTypes?: VarType[]
-  /** Hidden from the palette and the search (old blocks that are converted on load). */
+  /** Hidden from the palette and the search (old blocks that are converted on load, notes and frames). */
   hidden?: boolean
+  /** Its object input is for a camera: new blocks start with the project's camera picked. */
+  camera?: boolean
+  /** Not a block: a sticky note or a frame around blocks. Never runs. */
+  decor?: boolean
 }
 
 const THEN = [{ id: 'then', label: 'Then' }]
@@ -46,6 +50,14 @@ export const MOTIONS: [string, string][] = [
   ['shake', 'Shake'], ['bounce', 'Bounce'], ['heartbeat', 'Heartbeat'], ['flicker', 'Flicker'], ['sway', 'Sway']
 ]
 export type MotionKind = 'spin' | 'bob' | 'pulse' | 'wobble' | 'orbit' | 'shake' | 'bounce' | 'heartbeat' | 'flicker' | 'sway'
+/** How a smooth change speeds up and slows down. */
+export const EASES: [string, string][] = [
+  ['smooth', 'Smooth'], ['linear', 'Steady'], ['in', 'Speed up'], ['out', 'Slow down'], ['back', 'Overshoot'], ['bounce', 'Bounce'], ['elastic', 'Springy']
+]
+const EASE: Row = { id: 'ease', label: 'Feel', field: 'select', options: EASES, def: 'smooth' }
+const CAM: Row = { id: 'obj', label: 'Camera', type: 'object', def: '' }
+const SECS = (def = 1): Row => ({ id: 'seconds', label: 'Over', type: 'number', def, unit: 's' })
+const LOOP_OUTS = [{ id: 'loop', label: 'Each time' }, { id: 'then', label: 'Then' }]
 
 const ev = (label: string, help: string, rows: Row[] = []): NodeSpec => ({ label, kind: 'event', help, rows, outputs: [], flowOuts: THEN })
 const act = (kind: NodeKind, label: string, help: string, rows: Row[], extra: Partial<NodeSpec> = {}): NodeSpec =>
@@ -180,6 +192,61 @@ export const NODE_SPECS: Record<GNodeType, NodeSpec> = {
   flicker: wave('Flicker wave', 'Drops out now and then, like a faulty neon sign', [n('amount', 'Amount', 0.8), n('speed', 'Speed', 6)]),
   sway: wave('Sway wave', 'Slow side-to-side', [n('amp', 'Size', 10, '°'), n('freq', 'Speed', 0.4, '/s')]),
 
+  // ---- Smooth changes: glide over some seconds, then carry on.
+  glideTo: act('object', 'Glide to', 'Moves smoothly to a position over some seconds, then carries on',
+    [OBJ, { id: 'to', label: 'Position', type: 'vector', def: '0,1,0' }, SECS(), EASE]),
+  glideTurn: act('object', 'Glide turn to', 'Turns smoothly to a rotation (degrees) over some seconds, then carries on',
+    [OBJ, { id: 'to', label: 'Rotation', type: 'vector', def: '0,180,0', unit: '°' }, SECS(), EASE]),
+  glideSize: act('object', 'Glide size to', 'Grows or shrinks smoothly to a size (1 = normal), then carries on',
+    [OBJ, n('size', 'Size', 1.5), SECS(0.6), EASE]),
+  glideProp: act('object', 'Glide property', 'Changes any property smoothly, like fading opacity to 0, then carries on',
+    [OBJ, { id: 'prop', label: 'Property', field: 'prop', def: 'opacity' }, n('value', 'To', 0), SECS(), EASE]),
+  glideColor: act('object', 'Fade color to', 'Blends an object\'s color smoothly into another one, then carries on',
+    [OBJ, { id: 'color', label: 'Color', type: 'color', def: '#5ad7ff' }, SECS(), EASE]),
+  lookAt: act('object', 'Face toward', 'Turns an object so its front faces a position. Run it every frame to keep facing a moving thing',
+    [OBJ, { id: 'at', label: 'Position', type: 'vector', def: '0,0,5' }, { id: 'how', label: 'Turn', field: 'select', options: [['all', 'Fully'], ['side', 'Only sideways']], def: 'all' }]),
+  cameraLookAt: act('camera', 'Point camera at', 'Aims the camera at a position. Wire in Position of to follow an object',
+    [CAM, { id: 'at', label: 'Position', type: 'vector', def: '0,0,0' }], { camera: true }),
+  cameraZoom: act('camera', 'Zoom camera', 'Changes the camera\'s field of view smoothly (smaller zooms in), then carries on. 0s is instant',
+    [CAM, n('fov', 'Field of view', 30, '°'), SECS(2), EASE], { camera: true }),
+
+  // ---- Timers and clones
+  resetTimer: act('logic', 'Reset stopwatch', 'Starts a stopwatch again from 0. Stopwatch blocks with the same name read it',
+    [{ id: 'name', label: 'Name', field: 'text', def: 'stopwatch' }]),
+  stopwatch: val('math', 'Stopwatch', 'Seconds since Reset stopwatch last ran with this name (since 0s before that)',
+    [{ id: 'name', label: 'Name', field: 'text', def: 'stopwatch' }], 'number'),
+  forEachClone: act('object', 'For each clone', 'Runs "Each time" once for every copy of the object that exists now. Clone and Number tell you which',
+    [{ ...OBJ, label: 'Of' }], { flowOuts: LOOP_OUTS, outputs: [{ id: 'clone', label: 'Clone', type: 'object' }, { id: 'index', label: 'Number', type: 'number' }] }),
+  deleteAllClones: act('object', 'Delete all clones', 'Removes every copy of the object (the original stays)', [OBJ]),
+  cloneCount: val('object', 'Number of clones', 'How many copies of the object exist right now', [OBJ], 'number'),
+
+  // ---- More values
+  lerp: val('math', 'Blend', 'Between A and B: 0 gives A, 1 gives B, 0.5 halfway (works on positions too)',
+    [{ id: 'a', label: 'A', type: 'any', def: 0 }, { id: 'b', label: 'B', type: 'any', def: 10 }, n('amount', 'Amount', 0.5)], 'any'),
+  mapRange: val('math', 'Map range', 'Turns a number from one range into another, like 0…1 into 0…360',
+    [n('in', 'Value', 0.5), n('fromLo', 'From low', 0), n('fromHi', 'From high', 1), n('toLo', 'To low', 0), n('toHi', 'To high', 10),
+      { id: 'clamp', label: 'Stay inside', field: 'select', options: [['1', 'Yes'], ['0', 'No']], def: '1' }], 'number'),
+  ease: val('math', 'Ease', 'Shapes a 0…1 number so it starts or ends gently, overshoots or bounces', [n('in', 'Value', 0.5), EASE], 'number'),
+  progress: val('math', 'Progress', 'Goes from 0 to 1 over some seconds, starting at a time. Plug it into Blend for any smooth change',
+    [n('start', 'Start at', 0, 's'), n('length', 'Takes', 2, 's'), EASE], 'number'),
+  oscillate: val('motion', 'Back and forth', 'Goes from one number to another and back, again and again', [n('from', 'From', 0), n('to', 'To', 1), n('seconds', 'Each way', 1, 's'),
+    { id: 'style', label: 'Style', field: 'select', options: [['smooth', 'Smooth'], ['straight', 'Straight']], def: 'smooth' }], 'number'),
+  randomInt: val('math', 'Random whole number', 'A random whole number from one number to another, like a dice roll. New each frame',
+    [n('min', 'From', 1), n('max', 'To', 6)], 'number'),
+  randomChoice: val('math', 'Pick at random', 'One of A, B or C, picked at random each frame (empty ones are skipped)',
+    [{ id: 'a', label: 'A', type: 'any', def: 'Yes' }, { id: 'b', label: 'B', type: 'any', def: 'No' }, { id: 'c', label: 'C', type: 'any', def: '' }], 'any'),
+  mod: val('math', 'Remainder', 'What is left after dividing A by B: counting 0, 1, 2, 0, 1, 2… with B = 3', [n('a', 'A', 7), n('b', 'B', 3)], 'number'),
+  beatPhase: val('math', 'Beat progress', 'Goes from 0 to 1 between one beat of the music and the next', [], 'number'),
+  formatNumber: val('text', 'Format number', 'Writes a number out neatly: with decimals, leading zeros (007), as a time (1:05) or a percent',
+    [n('in', 'Number', 7), { id: 'style', label: 'Style', field: 'select', options: [['decimals', 'Decimals'], ['zeros', 'Leading zeros'], ['time', 'Time m:ss'], ['percent', 'Percent']], def: 'decimals' },
+      n('digits', 'Digits', 0)], 'text'),
+  textFormat: val('text', 'Fill in text', 'A text with gaps: {a} and {b} are replaced by the values wired in',
+    [{ id: 'template', label: 'Text', field: 'text', def: 'Score: {a}' }, { id: 'a', label: 'A', type: 'any', def: 0 }, { id: 'b', label: 'B', type: 'any', def: '' }], 'text'),
+
+  // ---- Not blocks: notes and frames on the canvas.
+  note: { label: 'Note', kind: 'note', help: 'A sticky note for explaining a script', rows: [], outputs: [], hidden: true, decor: true },
+  frame: { label: 'Frame', kind: 'note', help: 'A titled box to group blocks. Moving it moves the blocks inside', rows: [], outputs: [], hidden: true, decor: true },
+
   // ---- Old blocks, converted when an old project is opened.
   output: { label: 'Output', kind: 'object', help: '', rows: [{ id: 'value', label: 'Value', type: 'number' }], outputs: [], hidden: true },
   colorOut: { label: 'Set color', kind: 'object', help: '', rows: [{ id: 'color', label: 'Color', type: 'color' }], outputs: [], hidden: true },
@@ -189,15 +256,17 @@ export const NODE_SPECS: Record<GNodeType, NodeSpec> = {
 
 export const NODE_GROUPS: { title: string; types: GNodeType[] }[] = [
   { title: 'Events', types: ['onStart', 'everyFrame', 'everySeconds', 'atTime', 'onBeat', 'whenTrue', 'onMessage'] },
-  { title: 'Flow', types: ['wait', 'waitUntil', 'ifGate', 'repeat', 'repeatUntil', 'repeatWhile', 'repeatFor', 'broadcast'] },
-  { title: 'Move and change objects', types: ['moveTo', 'moveBy', 'turnTo', 'turnBy', 'setSize', 'changeSize', 'setVisible', 'showIf', 'setColor', 'setTexture', 'setText', 'startMotion', 'stopMotion', 'setProp', 'changeProp', 'offsetProp', 'resetObject'] },
-  { title: 'Clones', types: ['clone', 'deleteClone', 'lastClone'] },
+  { title: 'Flow', types: ['wait', 'waitUntil', 'ifGate', 'repeat', 'repeatUntil', 'repeatWhile', 'repeatFor', 'broadcast', 'resetTimer'] },
+  { title: 'Move and change objects', types: ['moveTo', 'moveBy', 'turnTo', 'turnBy', 'lookAt', 'setSize', 'changeSize', 'setVisible', 'showIf', 'setColor', 'setTexture', 'setText', 'startMotion', 'stopMotion', 'setProp', 'changeProp', 'offsetProp', 'resetObject'] },
+  { title: 'Smooth changes', types: ['glideTo', 'glideTurn', 'glideSize', 'glideProp', 'glideColor', 'progress', 'ease', 'lerp'] },
+  { title: 'Camera', types: ['cameraLookAt', 'cameraZoom'] },
+  { title: 'Clones', types: ['clone', 'deleteClone', 'deleteAllClones', 'forEachClone', 'lastClone', 'cloneCount'] },
   { title: 'Variables', types: ['getVar', 'setVar', 'changeVar', 'toggleVar', 'shiftColor'] },
   { title: 'Objects', types: ['objectRef', 'positionOf', 'rotationOf', 'sizeOf', 'propertyOf', 'colorOf', 'textOf', 'isVisible'] },
   { title: 'Logic', types: ['compare', 'and', 'or', 'not', 'bool'] },
-  { title: 'Math', types: ['number', 'add', 'subtract', 'multiply', 'divide', 'round', 'abs', 'min', 'max', 'clamp', 'random', 'time', 'frameTime', 'beatPulse', 'beatCount', 'distance', 'vector', 'splitVector'] },
-  { title: 'Text and color', types: ['text', 'join', 'color', 'mixColor'] },
-  { title: 'Waves', types: ['sin', 'spin', 'bob', 'pulse', 'wobble', 'orbit', 'shake', 'bounce', 'heartbeat', 'flicker', 'sway'] }
+  { title: 'Math', types: ['number', 'add', 'subtract', 'multiply', 'divide', 'mod', 'round', 'abs', 'min', 'max', 'clamp', 'mapRange', 'random', 'randomInt', 'randomChoice', 'time', 'stopwatch', 'frameTime', 'beatPulse', 'beatPhase', 'beatCount', 'distance', 'vector', 'splitVector'] },
+  { title: 'Text and color', types: ['text', 'join', 'textFormat', 'formatNumber', 'color', 'mixColor'] },
+  { title: 'Waves', types: ['sin', 'oscillate', 'spin', 'bob', 'pulse', 'wobble', 'orbit', 'shake', 'bounce', 'heartbeat', 'flicker', 'sway'] }
 ]
 
 export const isFlowHandle = (type: GNodeType, handle: string | null | undefined, side: 'source' | 'target'): boolean => {
@@ -360,6 +429,50 @@ export function waveValue(type: MotionKind | 'sin', p: (k: string, d: number) =>
   }
 }
 
+/** A 0…1 progress shaped by an ease (see EASES). */
+export function easeValue(kind: string, x: number): number {
+  x = Math.min(1, Math.max(0, isFinite(x) ? x : 0))
+  switch (kind) {
+    case 'linear': return x
+    case 'in': return x * x * x
+    case 'out': return 1 - (1 - x) ** 3
+    case 'back': {
+      const c1 = 1.70158, c3 = c1 + 1
+      return 1 + c3 * (x - 1) ** 3 + c1 * (x - 1) ** 2
+    }
+    case 'bounce': {
+      const n1 = 7.5625, d1 = 2.75
+      if (x < 1 / d1) return n1 * x * x
+      if (x < 2 / d1) return n1 * (x -= 1.5 / d1) * x + 0.75
+      if (x < 2.5 / d1) return n1 * (x -= 2.25 / d1) * x + 0.9375
+      return n1 * (x -= 2.625 / d1) * x + 0.984375
+    }
+    case 'elastic':
+      return x === 0 || x === 1 ? x : 2 ** (-10 * x) * Math.sin((x * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1
+    default: return x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2
+  }
+}
+
+/** Writes a number out for Format number. */
+export function formatNumber(x: number, style: string, digits: number): string {
+  const d = Math.max(0, Math.min(6, Math.round(digits)))
+  if (!isFinite(x)) x = 0
+  switch (style) {
+    case 'zeros': {
+      const s = String(Math.round(Math.abs(x)))
+      return (x < 0 ? '-' : '') + s.padStart(Math.max(1, d), '0')
+    }
+    case 'time': {
+      const neg = x < 0, a = Math.abs(x)
+      const m = Math.floor(a / 60), sec = a - m * 60
+      const ss = d ? sec.toFixed(d).padStart(3 + d, '0') : String(Math.floor(sec)).padStart(2, '0')
+      return `${neg ? '-' : ''}${m}:${ss}`
+    }
+    case 'percent': return `${(x * 100).toFixed(d)}%`
+    default: return x.toFixed(d)
+  }
+}
+
 /** Which properties each motion moves, and through which wave output. */
 export const MOTION_TARGETS: Record<MotionKind, [string, 'scale' | (typeof ANIM_PROPS)[number]][]> = {
   spin: [['out', 'ry']], bob: [['out', 'py']], pulse: [['out', 'scale']], wobble: [['out', 'rz']],
@@ -379,6 +492,12 @@ export interface World {
   lastClone: string
   /** The clone each Clone block made most recently. */
   made: Record<string, string>
+  /** Which round each For each clone block is on (1, 2, 3…). */
+  loop?: Record<string, number>
+  /** When each stopwatch was last reset, by lower-case name. */
+  timers?: Record<string, number>
+  /** Clones alive right now: clone id → original's id. */
+  clones?: Record<string, string>
 }
 
 interface Index { into: Map<string, { source: string; sourceHandle?: string | null }>; byId: Map<string, GNode> }
@@ -526,6 +645,70 @@ export function makeEvaluator(graph: NodeGraph, t: number, world: World | null, 
       case 'or': v = truthy(arg(node, 'a')) || truthy(arg(node, 'b')) ? 1 : 0; break
       case 'not': v = truthy(arg(node, 'in')) ? 0 : 1; break
       case 'clone': v = objVal(world?.made[node.id] ?? ''); break
+      case 'forEachClone': v = handle === 'index' ? world?.loop?.[node.id] ?? 0 : objVal(world?.made[node.id] ?? ''); break
+      case 'cloneCount': {
+        const id = toObj(arg(node, 'obj')).split('~')[0]
+        v = id && world?.clones ? Object.values(world.clones).filter((x) => x === id).length : 0
+        break
+      }
+      case 'stopwatch': v = t - (world?.timers?.[String(d.name ?? '').trim().toLowerCase()] ?? 0); break
+      case 'lerp': {
+        const k = num(node, 'amount')
+        v = arith(arg(node, 'a'), arg(node, 'b'), (a, b) => a + (b - a) * k)
+        break
+      }
+      case 'mapRange': {
+        const a = num(node, 'fromLo'), b = num(node, 'fromHi')
+        let k = b === a ? 0 : (num(node, 'in') - a) / (b - a)
+        if (String(d.clamp ?? '1') !== '0') k = Math.min(1, Math.max(0, k))
+        v = num(node, 'toLo') + (num(node, 'toHi') - num(node, 'toLo')) * k
+        break
+      }
+      case 'ease': v = easeValue(String(d.ease ?? 'smooth'), num(node, 'in')); break
+      case 'progress': {
+        const len = num(node, 'length')
+        const k = len <= 0 ? (t >= num(node, 'start') ? 1 : 0) : (t - num(node, 'start')) / len
+        v = easeValue(String(d.ease ?? 'smooth'), k)
+        break
+      }
+      case 'oscillate': {
+        const per = Math.max(0.01, num(node, 'seconds'))
+        const ph = ((t / per) % 2 + 2) % 2
+        const tri = ph <= 1 ? ph : 2 - ph
+        const k = d.style === 'straight' ? tri : (1 - Math.cos(Math.PI * tri)) / 2
+        v = num(node, 'from') + (num(node, 'to') - num(node, 'from')) * k
+        break
+      }
+      case 'randomInt': {
+        const lo = Math.ceil(Math.min(num(node, 'min'), num(node, 'max'))), hi = Math.floor(Math.max(num(node, 'min'), num(node, 'max')))
+        v = hi < lo ? lo : lo + Math.min(hi - lo, Math.floor(hash01(tick * 0.618 + (strHash(node.id) % 9973)) * (hi - lo + 1)))
+        break
+      }
+      case 'randomChoice': {
+        const opts = (['a', 'b', 'c'] as const).map((k) => arg(node, k)).filter((x) => !(typeof x === 'string' && x === ''))
+        v = opts.length ? opts[Math.min(opts.length - 1, Math.floor(hash01(tick * 0.618 + (strHash(node.id) % 9973)) * opts.length))] : ''
+        break
+      }
+      case 'mod': {
+        const b = num(node, 'b')
+        v = b === 0 ? 0 : ((num(node, 'a') % b) + b) % b
+        break
+      }
+      case 'beatPhase': {
+        const i = beatsUpTo(t)
+        if (!i || i >= beatTimes.length) v = 0
+        else {
+          const a = beatTimes[i - 1], b = beatTimes[i]
+          v = b > a ? (t - a) / (b - a) : 0
+        }
+        break
+      }
+      case 'formatNumber': v = formatNumber(num(node, 'in'), String(d.style ?? 'decimals'), num(node, 'digits')); break
+      case 'textFormat': {
+        const fill = (k: string): string => toText(arg(node, k), world?.name)
+        v = String(d.template ?? '').replace(/\{a\}/gi, () => fill('a')).replace(/\{b\}/gi, () => fill('b'))
+        break
+      }
       case 'sin': case 'spin': case 'bob': case 'pulse': case 'wobble': case 'orbit':
       case 'shake': case 'bounce': case 'heartbeat': case 'flicker': case 'sway': {
         const x = into.has(`${node.id}:t`) ? num(node, 't') : t
@@ -552,6 +735,7 @@ export function liveValues(graph: NodeGraph, t: number, world: World | null, fps
       // Actions: show what their inputs read right now.
       for (const r of spec.rows) if (r.type) memo.set(`${node.id}:in:${r.id}`, arg(node, r.id))
       if (node.type === 'clone') value(node, 'clone')
+      if (node.type === 'forEachClone') { value(node, 'clone'); value(node, 'index') }
       continue
     }
     for (const o of spec.outputs) value(node, o.id)
@@ -598,4 +782,191 @@ export function objectRows(type: GNodeType): string[] {
   const spec = NODE_SPECS[type]
   if (!spec) return []
   return spec.rows.filter((r) => r.type === 'object' || r.id === 'obj').map((r) => r.id)
+}
+
+// ---- Checking a script for mistakes
+
+export interface Issue {
+  /** error: the block can't do anything as it is. warn: it probably won't do what you want. */
+  level: 'error' | 'warn'
+  msg: string
+}
+
+/**
+ * Friendly warnings for blocks that are missing something: an object or variable not picked, an
+ * action nothing starts, an event that starts nothing, a message nobody listens for.
+ * `messages` are the messages sent and listened for across every script (lower case).
+ */
+export function checkScript(
+  graph: NodeGraph,
+  ctx: { variables: { id: string; type: VarType }[]; objects: Iterable<string>; sent?: Set<string>; heard?: Set<string> }
+): Record<string, Issue> {
+  const out: Record<string, Issue> = {}
+  const objs = new Set(ctx.objects)
+  const vars = new Map(ctx.variables.map((v) => [v.id, v.type]))
+  const wired = new Set(graph.edges.map((e) => `${e.target}:${e.targetHandle ?? ''}`))
+  const runIn = new Set(graph.edges.filter((e) => e.targetHandle === 'run').map((e) => e.target))
+  const flowOut = new Set(graph.edges.filter((e) => e.targetHandle === 'run').map((e) => e.source))
+  const note = (id: string, level: Issue['level'], msg: string): void => {
+    if (!out[id] || (out[id].level === 'warn' && level === 'error')) out[id] = { level, msg }
+  }
+  for (const n of graph.nodes) {
+    const spec = NODE_SPECS[n.type]
+    if (!spec || spec.decor || spec.hidden) continue
+    for (const r of spec.rows) {
+      const bound = n.data[`$${r.id}`]
+      if (r.type && bound !== undefined && bound !== '' && !vars.has(String(bound))) note(n.id, 'error', `${r.label} uses a variable that was deleted`)
+      if (r.type === 'object' && !wired.has(`${n.id}:${r.id}`) && !bound) {
+        const v = String(n.data[r.id] ?? '')
+        if (!v) note(n.id, 'error', spec.camera ? 'Pick the camera' : `Pick an object for ${r.label}`)
+        else if (!objs.has(v)) note(n.id, 'error', 'The object it used was deleted: pick another one')
+      }
+      if (r.field === 'var') {
+        const v = String(n.data[r.id] ?? '')
+        const t = vars.get(v)
+        if (!t) note(n.id, 'error', v ? 'The variable it used was deleted: pick another one' : 'Pick a variable')
+        else if (spec.varTypes && !spec.varTypes.includes(t)) note(n.id, 'error', 'This block can\'t change that kind of variable')
+      }
+    }
+    if (spec.flowIn && !runIn.has(n.id)) note(n.id, 'warn', 'Nothing starts this block: drag an arrow into it from an event or another block')
+    if (spec.kind === 'event' && !flowOut.has(n.id)) note(n.id, 'warn', 'This event starts nothing yet: drag its arrow to an action')
+    const msg = String(n.data.message ?? '').trim().toLowerCase()
+    if (n.type === 'broadcast' && ctx.heard && !ctx.heard.has(msg)) note(n.id, 'warn', `No "When I get a message" block listens for “${msg}”`)
+    if (n.type === 'onMessage' && ctx.sent && !ctx.sent.has(msg)) note(n.id, 'warn', `No Send message block sends “${msg}”`)
+  }
+  return out
+}
+
+/** Messages sent and listened for across scripts, for checkScript. */
+export function messagesOf(graphs: NodeGraph[]): { sent: Set<string>; heard: Set<string> } {
+  const sent = new Set<string>(), heard = new Set<string>()
+  for (const g of graphs) {
+    if (g.disabled) continue
+    for (const n of g.nodes) {
+      const m = String(n.data.message ?? '').trim().toLowerCase()
+      if (n.type === 'broadcast') sent.add(m)
+      if (n.type === 'onMessage') heard.add(m)
+    }
+  }
+  return { sent, heard }
+}
+
+// ---- Tidy up: lay blocks out left to right along their arrows and wires
+
+/** A rough size for a block before it has been drawn. */
+export function estimateSize(node: GNode): { w: number; h: number } {
+  const spec = NODE_SPECS[node.type]
+  if (!spec) return { w: NODE_W, h: 80 }
+  if (spec.decor) return { w: Number(node.data.w) || 240, h: Number(node.data.h) || 140 }
+  const flowRows = (spec.flowOuts?.length ?? 0) > 1 ? spec.flowOuts!.length : 0
+  const outRows = spec.outputs.length > 1 ? spec.outputs.length : 0
+  const live = spec.outputs.length === 1 || spec.flowIn ? 30 : 0
+  return { w: 250, h: 42 + (spec.rows.length + flowRows + outRows) * 27 + live }
+}
+
+/**
+ * New positions for every block (notes and frames stay put): each chain of arrows reads left to
+ * right, value blocks sit just left of the block they feed, and separate chains are stacked.
+ */
+export function tidyLayout(
+  graph: NodeGraph,
+  size: (n: GNode) => { w: number; h: number } = estimateSize,
+  opts: { gapX?: number; gapY?: number; origin?: { x: number; y: number } } = {}
+): Record<string, { x: number; y: number }> {
+  const gapX = opts.gapX ?? 70, gapY = opts.gapY ?? 28
+  const nodes = graph.nodes.filter((n) => NODE_SPECS[n.type] && !NODE_SPECS[n.type].decor)
+  if (!nodes.length) return {}
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const succ = new Map<string, string[]>(), pred = new Map<string, string[]>()
+  for (const n of nodes) { succ.set(n.id, []); pred.set(n.id, []) }
+  const isFlowEdge = new Set<string>()
+  for (const e of graph.edges) {
+    if (!byId.has(e.source) || !byId.has(e.target) || e.source === e.target) continue
+    succ.get(e.source)!.push(e.target)
+    pred.get(e.target)!.push(e.source)
+    if (e.targetHandle === 'run') isFlowEdge.add(`${e.source}>${e.target}`)
+  }
+  // Drop the edges that close a loop (a chain that jumps back to an earlier block).
+  const state = new Map<string, 1 | 2>()
+  const back = new Set<string>()
+  const order: string[] = []
+  const start = [...nodes].sort((a, b) => (NODE_SPECS[a.type].kind === 'event' ? 0 : 1) - (NODE_SPECS[b.type].kind === 'event' ? 0 : 1) || a.position.y - b.position.y || a.position.x - b.position.x)
+  const visit = (id: string): void => {
+    state.set(id, 1)
+    for (const t of succ.get(id)!) {
+      if (state.get(t) === 1) back.add(`${id}>${t}`)
+      else if (!state.has(t)) visit(t)
+    }
+    state.set(id, 2)
+    order.push(id)
+  }
+  for (const n of start) if (!state.has(n.id)) visit(n.id)
+  order.reverse() // topological
+  const fwd = (a: string, b: string): boolean => !back.has(`${a}>${b}`)
+  const col = new Map<string, number>()
+  for (const id of order) col.set(id, Math.max(0, ...pred.get(id)!.filter((p) => fwd(p, id)).map((p) => col.get(p)! + 1)))
+  // Value blocks move right, next to what they feed.
+  for (const id of [...order].reverse()) {
+    const n = byId.get(id)!
+    const sp = NODE_SPECS[n.type]
+    if (sp.kind === 'event' || sp.flowIn) continue
+    const outs = succ.get(id)!.filter((t) => fwd(id, t)).map((t) => col.get(t)!)
+    if (outs.length) col.set(id, Math.max(col.get(id)!, Math.min(...outs) - 1))
+  }
+  // Separate pieces (by any wire), in their old top-to-bottom order.
+  const comp = new Map<string, number>()
+  let nc = 0
+  for (const n of start) {
+    if (comp.has(n.id)) continue
+    const stack = [n.id]
+    comp.set(n.id, nc)
+    while (stack.length) {
+      const id = stack.pop()!
+      for (const o of [...succ.get(id)!, ...pred.get(id)!]) if (!comp.has(o)) { comp.set(o, nc); stack.push(o) }
+    }
+    nc++
+  }
+  const origin = opts.origin ?? { x: Math.min(...nodes.map((n) => n.position.x)), y: Math.min(...nodes.map((n) => n.position.y)) }
+  const out: Record<string, { x: number; y: number }> = {}
+  let top = origin.y
+  const sizes = new Map(nodes.map((n) => [n.id, size(n)]))
+  for (let c = 0; c < nc; c++) {
+    const ids = order.filter((id) => comp.get(id) === c)
+    const cols = Math.max(...ids.map((id) => col.get(id)!)) + 1
+    const width: number[] = Array(cols).fill(0)
+    for (const id of ids) width[col.get(id)!] = Math.max(width[col.get(id)!], sizes.get(id)!.w)
+    const xs: number[] = []
+    let x = origin.x
+    for (let i = 0; i < cols; i++) { xs.push(x); x += width[i] + gapX }
+    const placed = new Map<string, number>()
+    const taken: { lo: number; hi: number }[][] = Array.from({ length: cols }, () => [])
+    const put = (id: string, want: number): void => {
+      const h = sizes.get(id)!.h
+      const list = taken[col.get(id)!].sort((a, b) => a.lo - b.lo)
+      let y = want
+      for (const r of list) if (y < r.hi + gapY && y + h + gapY > r.lo) y = r.hi + gapY
+      list.push({ lo: y, hi: y + h })
+      placed.set(id, y)
+    }
+    // Arrows first, left to right, each block level with the one before it…
+    const flowish = ids.filter((id) => { const sp = NODE_SPECS[byId.get(id)!.type]; return sp.kind === 'event' || !!sp.flowIn })
+    flowish.sort((a, b) => col.get(a)! - col.get(b)!)
+    for (const id of flowish) {
+      const ps = pred.get(id)!.filter((p) => fwd(p, id) && placed.has(p) && isFlowEdge.has(`${p}>${id}`))
+      put(id, ps.length ? Math.min(...ps.map((p) => placed.get(p)!)) : top)
+    }
+    // …then values, right to left, level with the block they feed.
+    const values = ids.filter((id) => !placed.has(id)).sort((a, b) => col.get(b)! - col.get(a)!)
+    for (const id of values) {
+      const ts = succ.get(id)!.filter((t) => placed.has(t))
+      put(id, ts.length ? Math.min(...ts.map((t) => placed.get(t)!)) + 30 : top)
+    }
+    let bottom = top
+    for (const id of ids) {
+      out[id] = { x: xs[col.get(id)!], y: Math.round(placed.get(id)!) }
+      bottom = Math.max(bottom, placed.get(id)! + sizes.get(id)!.h)
+    }
+    top = bottom + gapY * 3
+  }
+  return out
 }
