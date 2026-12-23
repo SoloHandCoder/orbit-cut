@@ -1,5 +1,5 @@
 import { flyWantsKey } from '../viewport/fly'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { selectionOf, useStore } from '../store'
 import { startMainSync } from '../scripting/mainSync'
 import { startPlaybackSync } from '../audio/playback'
@@ -21,6 +21,11 @@ import { ViewportBoundary } from '../viewport/ViewportBoundary'
 import { ASSET_DRAG, AUDIO_EXT, FONT_EXT, IMG_EXT, MODEL_EXT, VIDEO_EXT, pasteFromClipboard, readAsDataUrl } from './files'
 import type { AssetKind } from '../core/types'
 import { FilesPanel } from './FilesPanel'
+import { CommandPalette, openPalette, usePalette } from './CommandPalette'
+import { Tooltips } from './Tooltip'
+import { startThumbs } from './thumbs'
+import { ViewportHints } from './ViewportHints'
+import { Toast } from './Toast'
 
 export function App(): JSX.Element {
   const toast = useStore((s) => s.toast)
@@ -37,6 +42,8 @@ export function App(): JSX.Element {
   useEffect(() => startPlaybackSync(), [])
 
   useEffect(() => startLifecycle(), [])
+  useEffect(() => startThumbs(), [])
+  const openExport = useCallback(() => setExportOpen(true), [])
 
   useEffect(() => {
     let live = true
@@ -90,6 +97,9 @@ export function App(): JSX.Element {
         return
       }
       if (s.settingsOpen || s.welcomeOpen || s.exporting) return
+      if (mod && k === 'p') { e.preventDefault(); openPalette(); return }
+      if (e.key === 'F1') { e.preventDefault(); openPalette(); return }
+      if (usePalette.getState().open) return
       if (!mod && e.key === '?') { s.set({ settingsOpen: 'shortcuts' }); return }
       if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) s.redo(); else s.undo() }
       else if (mod && k === 'y') { e.preventDefault(); s.redo() }
@@ -191,11 +201,11 @@ export function App(): JSX.Element {
       onDragLeave={(e) => e.currentTarget === e.target && setDragOver(false)}
       onDrop={onDrop}
     >
-      <Toolbar onExport={() => setExportOpen(true)} />
+      <Toolbar onExport={openExport} />
       <UpdateBanner />
       <Workspace
         panels={{
-          viewport: <ViewportBoundary><Viewport /></ViewportBoundary>,
+          viewport: <div className="viewport-shell"><ViewportBoundary><Viewport /></ViewportBoundary><ViewportHints /></div>,
           outliner: <Outliner />,
           files: <FilesPanel />,
           inspector: <Inspector />,
@@ -206,8 +216,16 @@ export function App(): JSX.Element {
       {exportOpen && <ExportDialog onClose={() => setExportOpen(false)} />}
       <SettingsDialog />
       <Welcome />
-      {toast && <div className="toast" role="status">{toast}</div>}
-      {dragOver && <div className="drop-hint">Drop images, audio or fonts</div>}
+      <CommandPalette onExport={openExport} />
+      <Toast text={toast} />
+      <Tooltips />
+      {dragOver && (
+        <div className="drop-hint">
+          <svg width="28" height="28" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M8 2v8M4.5 6.5L8 10l3.5-3.5M2.5 11v2.5h11V11" /></svg>
+          <strong>Drop to add</strong>
+          <span>Pictures, videos, 3D models, sounds, fonts or an .orbit project</span>
+        </div>
+      )}
     </div>
   )
 }
