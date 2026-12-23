@@ -1,0 +1,386 @@
+/* ---- Scripting window and docked scripting (0.9) ----
+ * Everything here is scoped under .sw so it can restyle the canvas without touching the editor.
+ * Each block kind has one hue (--k): it tints the header and the icon tile, never a stripe.
+ */
+.sw {
+  --k-event: #f2b544;
+  --k-logic: #7ccf86;
+  --k-variable: #f58fc4;
+  --k-object: #a38cff;
+  --k-camera: #58c7f0;
+  --k-action: #58c7f0;
+  --k-math: #7d9cff;
+  --k-motion: #45c9b8;
+  --k-text: #eba36a;
+  --k-note: #9a9bab;
+  --t-number: #b9bbc9;
+  --t-bool: #7ccf86;
+  --t-color: #f58fc4;
+  --t-text: #eec26a;
+  --t-vector: #58c7f0;
+  --t-object: #a38cff;
+  --t-any: #d4d4de;
+  --flow: var(--wire);
+  --block-bg: color-mix(in srgb, var(--panel) 92%, var(--text) 3%);
+  --block-line: color-mix(in srgb, var(--line) 85%, var(--text) 8%);
+}
+.sw .kind-event { --k: var(--k-event); }
+.sw .kind-logic { --k: var(--k-logic); }
+.sw .kind-variable { --k: var(--k-variable); }
+.sw .kind-object { --k: var(--k-object); }
+.sw .kind-camera { --k: var(--k-camera); }
+.sw .kind-action { --k: var(--k-action); }
+.sw .kind-math { --k: var(--k-math); }
+.sw .kind-motion { --k: var(--k-motion); }
+.sw .kind-text { --k: var(--k-text); }
+.sw .kind-note { --k: var(--k-note); }
+
+/* ---- Canvas ---- */
+.sw .sw-canvas { background: var(--ink); }
+.sw .canvas { position: absolute; inset: 0; }
+.sw .react-flow {
+  --xy-background-color: var(--ink);
+  --xy-background-pattern-dots-color-default: color-mix(in srgb, var(--text) 13%, transparent);
+  --xy-edge-stroke: #6a6b78;
+  --xy-edge-stroke-selected: var(--select);
+  --xy-connectionline-stroke: var(--flow);
+  --xy-connectionline-stroke-width: 2.5;
+  --xy-minimap-background-color: color-mix(in srgb, var(--panel) 92%, transparent);
+  --xy-minimap-mask-background-color: color-mix(in srgb, var(--ink) 55%, transparent);
+  --xy-minimap-mask-stroke-color: color-mix(in srgb, var(--select) 70%, transparent);
+  --xy-minimap-mask-stroke-width: 1.5;
+  --xy-selection-background-color: color-mix(in srgb, var(--select) 10%, transparent);
+  --xy-selection-border: 1px solid color-mix(in srgb, var(--select) 65%, transparent);
+}
+.sw .react-flow__pane.draggable { cursor: default; }
+.sw .react-flow__pane.dragging { cursor: grabbing; }
+/* No group box over a selection: it would cover the dots, so wires couldn't start from selected blocks. Dragging any selected block moves them all. */
+.sw .react-flow__nodesselection { display: none; }
+
+/* ---- Blocks ---- */
+.sw .gnode {
+  width: 252px;
+  background: var(--block-bg);
+  border: 1px solid var(--block-line);
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--text);
+  box-shadow: 0 1px 0 #ffffff08 inset, 0 6px 18px #0006;
+  transition: box-shadow .6s ease-out, border-color .12s;
+}
+.sw .react-flow__node:hover .gnode { border-color: color-mix(in srgb, var(--k, var(--line)) 45%, var(--block-line)); }
+.sw .gnode.selected {
+  border-color: var(--select);
+  box-shadow: 0 0 0 1.5px var(--select), 0 8px 26px #0008;
+}
+/* Ran on this frame: a soft glow in the block's own color that fades out after it stops. */
+.sw .gnode.ran {
+  transition: box-shadow 0s, border-color .12s;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--k) 80%, transparent), 0 0 22px 2px color-mix(in srgb, var(--k) 38%, transparent), 0 6px 18px #0006;
+}
+.sw .gnode.ran.selected { box-shadow: 0 0 0 1.5px var(--select), 0 0 22px 2px color-mix(in srgb, var(--k) 38%, transparent); }
+.sw .gnode.off { opacity: .5; }
+.sw .gnode.has-error { border-color: color-mix(in srgb, #ff6b6b 55%, var(--block-line)); }
+
+.sw .gnode-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 12px 6px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--k) 16%, var(--block-line));
+  border-radius: 9px 9px 0 0;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--k) 20%, var(--block-bg)), color-mix(in srgb, var(--k) 12%, var(--block-bg)));
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--text-strong);
+}
+.sw .gnode-head:last-child { border-bottom: none; border-radius: 9px; }
+.sw .gnode.is-event .gnode-head { border-radius: 9px 9px 0 0; min-height: 36px; }
+.sw .gnode.is-event .gnode-head:last-child { border-radius: 9px; }
+.sw .gnode-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--k);
+  background: color-mix(in srgb, var(--k) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 28%, transparent);
+}
+.sw .gnode-head svg { color: var(--k); }
+.sw .gnode-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .1px; }
+.sw .gnode-issue {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: help;
+}
+.sw .gnode-issue.error { background: #ff6b6b; color: #2a0b0b; }
+.sw .gnode-issue.warn { background: color-mix(in srgb, #f2b544 25%, transparent); color: #f2b544; box-shadow: inset 0 0 0 1px #f2b54477; }
+
+.sw .gnode-body { padding: 6px 0 6px; display: flex; flex-direction: column; gap: 2px; }
+.sw .gport { position: relative; min-height: 26px; height: auto; display: flex; align-items: center; gap: 6px; padding: 0 12px; color: var(--muted); font-size: 11.5px; }
+.sw .gport.out { justify-content: flex-end; }
+.sw .gport.out .gport-value { color: var(--faint); font-variant-numeric: tabular-nums; }
+.sw .gport.flow-row { color: var(--text); font-weight: 550; }
+.sw .gport-label { white-space: nowrap; }
+.sw .gport-wired { margin-left: auto; color: var(--faint); font-variant-numeric: tabular-nums; font-size: 11px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw .gport .gfield { display: flex; align-items: center; gap: 4px; margin-left: auto; padding: 0; }
+.sw .gfield { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; min-height: 26px; color: var(--muted); font-size: 11.5px; }
+.sw .gfield input, .sw .gfield select {
+  height: 22px;
+  padding: 1px 6px;
+  font-size: 11.5px;
+  background: color-mix(in srgb, var(--ink) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-radius: 5px;
+}
+.sw .gfield input:hover, .sw .gfield select:hover { border-color: var(--line-strong); }
+.sw .gfield input:focus, .sw .gfield select:focus { border-color: var(--select); outline: none; }
+.sw .gfield input { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.sw .gfield input.text-field { width: 116px; text-align: left; }
+.sw .gfield select { max-width: 132px; }
+.sw .gfield select.op { width: 48px; text-align: center; }
+.sw .gfield select.empty { color: #f2b544; border-color: #f2b54466; }
+.sw .gfield em { font-style: normal; color: var(--faint); font-size: 10.5px; min-width: 14px; }
+.sw .gfield-input { display: flex; align-items: center; gap: 4px; }
+.sw .gfield-vec { display: inline-flex; gap: 3px; }
+.sw .gfield-vec input { width: 44px; padding: 1px 4px; }
+.sw .gfield .color-field { height: 22px; min-width: 30px; padding: 2px; }
+.sw .gfield .color-field .swatch { width: 24px; height: 15px; }
+.sw .gchoice > span { white-space: nowrap; }
+
+.sw .var-slot { width: 18px; height: 18px; padding: 0; border-radius: 50%; background: transparent; color: var(--faint); border: 1px dashed var(--line-strong); flex: none; justify-content: center; opacity: .7; }
+.sw .gport:hover .var-slot { opacity: 1; }
+.sw .var-slot:hover { color: var(--k-variable); border-color: var(--k-variable); background: transparent; }
+.sw .var-slot.on { color: var(--k-variable); border: 1px solid color-mix(in srgb, var(--k-variable) 35%, transparent); background: color-mix(in srgb, var(--k-variable) 12%, transparent); opacity: 1; }
+.sw .var-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 132px; height: 20px; padding: 0 2px 0 8px; border-radius: 10px; background: color-mix(in srgb, var(--k-variable) 16%, transparent); color: color-mix(in srgb, var(--k-variable) 55%, var(--text-strong)); font-size: 11px; font-weight: 550; }
+.sw .var-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw .var-chip button { padding: 2px; background: transparent; color: inherit; border-radius: 50%; }
+.sw .gport.drop-over { background: color-mix(in srgb, var(--select) 14%, transparent); outline: 1px dashed var(--select); outline-offset: -1px; border-radius: 4px; }
+
+/* The value right now, at the playhead. */
+.sw .gnode-live {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 26px;
+  margin: 2px 8px 8px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 75%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 60%, transparent);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 550;
+}
+.sw .gnode-live .live-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw .gnode-live .live-k { color: var(--faint); font-weight: 400; }
+.sw .gnode-live .react-flow__handle-right { right: -9px; }
+.sw .live-color { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.sw .live-color i { width: 11px; height: 11px; border-radius: 3px; box-shadow: inset 0 0 0 1px #ffffff40; display: inline-block; }
+
+/* ---- Ports ---- */
+.sw .react-flow__handle { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--pc, var(--t-any)); background: var(--block-bg); transition: transform .1s, background-color .1s; }
+.sw .react-flow__handle-left { left: 0; }
+.sw .react-flow__handle-right { right: 0; }
+/* A much bigger invisible target than the dot, so wires are easy to grab and drop at any display scale. */
+.sw .react-flow__handle::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; }
+.sw .react-flow__handle.port.on { background: var(--pc); }
+.sw .react-flow__handle.port:hover, .sw .react-flow__handle.port.connectingfrom, .sw .react-flow__handle.port.connectingto { background: var(--pc); transform: translate(-50%, -50%) scale(1.3); }
+.sw .react-flow__handle-right.port:hover, .sw .react-flow__handle-right.port.connectingfrom, .sw .react-flow__handle-right.port.connectingto { transform: translate(50%, -50%) scale(1.3); }
+.sw .react-flow__handle.t-number { --pc: var(--t-number); }
+.sw .react-flow__handle.t-bool { --pc: var(--t-bool); }
+.sw .react-flow__handle.t-color { --pc: var(--t-color); }
+.sw .react-flow__handle.t-text { --pc: var(--t-text); }
+.sw .react-flow__handle.t-vector { --pc: var(--t-vector); }
+.sw .react-flow__handle.t-object { --pc: var(--t-object); border-radius: 3px; }
+.sw .react-flow__handle.t-any { --pc: var(--t-any); }
+/* Arrows (what happens next): a chevron, drawn inside a larger, invisible handle. */
+.sw .react-flow__handle.flow { width: 16px; height: 18px; border: none; border-radius: 0; background: transparent; }
+.sw .react-flow__handle.flow::before {
+  content: '';
+  position: absolute;
+  inset: 2px 3px;
+  background: color-mix(in srgb, var(--flow) 55%, transparent);
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 28% 50%);
+  transition: background-color .1s;
+}
+.sw .react-flow__handle.flow.on::before { background: var(--flow); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.sw .react-flow__handle.flow:hover::before, .sw .react-flow__handle.flow.connectingfrom::before, .sw .react-flow__handle.flow.connectingto::before { background: var(--text-strong); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.sw .react-flow__handle-left.flow { left: -1px; }
+.sw .react-flow__handle-right.flow { right: -1px; }
+.sw .gnode-head .react-flow__handle-left.flow { left: -1px; }
+
+/* ---- Wires ---- */
+.sw .react-flow__edge-path { stroke-linecap: round; }
+.sw .react-flow__edge.flow .react-flow__edge-path { stroke: color-mix(in srgb, var(--flow) 78%, transparent); stroke-width: 3; }
+.sw .react-flow__edge.data .react-flow__edge-path { stroke-width: 2; stroke: color-mix(in srgb, var(--ec, var(--t-any)) 70%, transparent); }
+.sw .react-flow__edge.data.t-number { --ec: var(--t-number); }
+.sw .react-flow__edge.data.t-bool { --ec: var(--t-bool); }
+.sw .react-flow__edge.data.t-color { --ec: var(--t-color); }
+.sw .react-flow__edge.data.t-text { --ec: var(--t-text); }
+.sw .react-flow__edge.data.t-vector { --ec: var(--t-vector); }
+.sw .react-flow__edge.data.t-object { --ec: var(--t-object); }
+.sw .react-flow__edge:hover .react-flow__edge-path { stroke-width: 3.5; }
+.sw .react-flow__edge.data:hover .react-flow__edge-path { stroke: var(--ec, var(--t-any)); stroke-width: 2.6; }
+.sw .react-flow__edge.selected .react-flow__edge-path { stroke: var(--select); }
+.sw .react-flow__edge.flow.firing .react-flow__edge-path { stroke: var(--text-strong); }
+.sw .wire-pulse { stroke: var(--k-event); stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 2 16; pointer-events: none; opacity: .95; }
+.sw .wire-pulse.moving { animation: sw-wire-run .55s linear infinite; }
+@keyframes sw-wire-run { to { stroke-dashoffset: -18; } }
+.sw .react-flow__connection-path { stroke: var(--flow); stroke-width: 2.5; stroke-dasharray: 6 5; }
+.sw .wire-cut {
+  position: absolute;
+  pointer-events: all;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--menu);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  box-shadow: 0 2px 8px #0008;
+}
+.sw .wire-cut:hover { background: #e5484d; border-color: #e5484d; color: #fff; }
+
+/* ---- Notes and frames ---- */
+.sw .gnote {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--note) 16%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--note) 40%, transparent);
+  box-shadow: 0 6px 18px #0005;
+}
+.sw .gnote.selected { border-color: var(--select); box-shadow: 0 0 0 1.5px var(--select), 0 6px 18px #0005; }
+.sw .gnote-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 24px; padding: 0 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: color-mix(in srgb, var(--note) 75%, var(--text)); }
+.sw .gnote textarea {
+  flex: 1;
+  min-height: 0;
+  margin: 0 6px 6px;
+  padding: 4px 6px;
+  resize: none;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--text-strong);
+  font: 13px/1.45 var(--font);
+  user-select: text;
+}
+.sw .gnote textarea:focus { outline: none; border-color: color-mix(in srgb, var(--note) 45%, transparent); background: color-mix(in srgb, var(--ink) 30%, transparent); }
+.sw .react-flow__node-frame { pointer-events: none !important; }
+.sw .gframe {
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--frame) 7%, transparent);
+  border: 1.5px dashed color-mix(in srgb, var(--frame) 45%, transparent);
+}
+.sw .gframe.selected { border-style: solid; border-color: var(--select); background: color-mix(in srgb, var(--select) 6%, transparent); }
+.sw .gframe-head { display: inline-flex; align-items: center; gap: 8px; margin: 6px 8px; padding: 2px 4px; border-radius: 6px; pointer-events: all; cursor: grab; }
+.sw .gframe-head:hover { background: color-mix(in srgb, var(--frame) 14%, transparent); }
+.sw .gframe-head input {
+  min-width: 0;
+  padding: 2px 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 650;
+  color: color-mix(in srgb, var(--frame) 60%, var(--text-strong));
+}
+.sw .gframe-head input:hover { border-color: color-mix(in srgb, var(--frame) 35%, transparent); }
+.sw .gframe-head input:focus { outline: none; border-color: var(--select); background: var(--ink); cursor: text; }
+.sw .decor-swatches { display: inline-flex; gap: 3px; }
+.sw .decor-swatches button { width: 13px; height: 13px; padding: 0; border-radius: 50%; border: none; box-shadow: inset 0 0 0 1px #0004; }
+.sw .decor-swatches button.on { box-shadow: 0 0 0 1.5px var(--panel), 0 0 0 3px var(--text); }
+.sw .decor-line { border-color: color-mix(in srgb, var(--select) 70%, transparent) !important; pointer-events: all; }
+.sw .decor-handle { width: 9px !important; height: 9px !important; border-radius: 2px; background: var(--select) !important; border: 1px solid var(--panel) !important; pointer-events: all; }
+
+/* ---- Canvas tools ---- */
+.sw .canvas-tools { display: flex; gap: 6px; margin: 10px; }
+.sw .ct-group { display: flex; gap: 1px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line); box-shadow: 0 4px 14px #0005; backdrop-filter: blur(6px); }
+.sw .ct-btn { height: 28px; gap: 6px; padding: 0 9px; font-size: 12px; background: transparent; color: var(--muted); border-radius: 7px; }
+.sw .ct-btn.icon { width: 28px; padding: 0; justify-content: center; }
+.sw .ct-btn:hover:not(:disabled) { color: var(--text-strong); background: var(--raised); }
+.sw .ct-btn.on { color: var(--select); }
+.sw .ct-btn.on:hover { color: var(--select); }
+.sw .canvas-help {
+  top: 44px;
+  margin: 10px;
+  width: 330px;
+  padding: 10px 12px 8px;
+  border-radius: 10px;
+  background: var(--menu);
+  border: 1px solid var(--line);
+  box-shadow: 0 14px 40px #000a;
+  animation: menu-in .09s ease-out;
+}
+.sw .ch-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 12.5px; }
+.sw .canvas-help dl { margin: 0; display: flex; flex-direction: column; gap: 3px; }
+.sw .canvas-help dl div { display: grid; grid-template-columns: 132px 1fr; gap: 10px; font-size: 11.5px; }
+.sw .canvas-help dt { color: var(--text); font-weight: 600; white-space: nowrap; }
+.sw .canvas-help dd { margin: 0; color: var(--muted); }
+.sw .canvas-issues {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(520px, calc(100% - 220px));
+  margin: 10px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 18px #0006;
+  font-size: 12px;
+}
+.sw .canvas-issues > svg { flex: none; color: #f2b544; }
+.sw .canvas-issues.error > svg { color: #ff6b6b; }
+.sw .ci-text { display: flex; flex-direction: column; min-width: 0; }
+.sw .ci-text strong { font-weight: 600; }
+.sw .ci-text span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sw .canvas-issues .ct-btn { flex: none; background: var(--raised); color: var(--text); }
+.sw .sw-minimap { margin: 10px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 6px 18px #0006; }
+.sw .mm { fill: color-mix(in srgb, var(--k, var(--muted)) 55%, var(--panel)); }
+.sw .mm.selected { fill: var(--select); }
+.sw .mm.note { fill: color-mix(in srgb, #f5d76e 35%, var(--panel)); }
+.sw .mm.frame { fill: transparent; stroke: var(--line-strong); stroke-width: 6; stroke-dasharray: 18 12; }
+.sw .canvas-empty { z-index: 4; }
+.sw .canvas-empty .hint { line-height: 1.5; }
+
+/* ---- Block search ---- */
+.sw .bs-box { width: 330px; max-height: min(480px, calc(100vh - 12px)); border-radius: 12px; }
+.sw .bs-search { padding: 10px 12px; }
+.sw .bs-search input { font-size: 13.5px; }
+.sw .bs-list { padding: 4px 5px 6px; }
+.sw .bs-group { padding: 9px 8px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--faint); }
+.sw .bs-item { grid-template-columns: 24px 1fr; column-gap: 10px; padding: 5px 8px; border-radius: 7px; }
+.sw .bs-icon { grid-row: span 2; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--k, var(--muted)); background: color-mix(in srgb, var(--k, var(--muted)) 15%, transparent); }
+.sw .bs-item svg { margin: 0; grid-row: auto; color: inherit; }
+.sw .bs-item.extra { --k: var(--select); }
+.sw .bs-item.active { background: color-mix(in srgb, var(--select) 20%, var(--menu)); }
+
+/* ---- Side panels ---- */
+.sw .palette-item { border-radius: 8px; padding: 6px 8px; gap: 10px; }
+.sw .palette-item .pi-icon { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--k, var(--muted)); background: color-mix(in srgb, var(--k, var(--muted)) 14%, transparent); }
+.sw .palette-item .pi-icon svg { margin: 0; color: inherit; }
+.sw .palette-item:hover:not(:disabled) .pi-icon { background: color-mix(in srgb, var(--k, var(--muted)) 24%, transparent); }
+.sw .palette-list.compact .palette-item .pi-icon { width: 20px; height: 20px; }
+.sw .palette-list:not(.compact) .palette-item:not(.block) { --k: var(--select); }
+.sw .palette-list.compact .palette-item { --k: var(--k-motion); }
+.sw .sw-palette h4 { margin: 16px 2px 6px; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--faint); }
+.sw .palette-search { margin: 12px 0 2px; height: 32px; border-radius: 8px; }

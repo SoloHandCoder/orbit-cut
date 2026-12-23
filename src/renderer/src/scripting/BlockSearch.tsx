@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { NODE_GROUPS, NODE_SPECS, typesFit, type PortType } from '../core/graph'
 import type { GNodeType } from '../core/types'
-import { Icon } from '../ui/icons'
+import { BlockIcon } from './blockIcons'
 
 /** What a new block must be able to plug into, when the search was opened by dropping a wire. */
 export interface WireEnd { nodeId: string; handleId: string; side: 'source' | 'target'; flow: boolean; type?: PortType }
+
+/** Things the search offers besides blocks: paste, a note, a frame, tidy up. */
+export interface SearchExtra { key: string; label: string; help: string; icon: string; run: () => void }
 
 /** Blocks that can take the dropped wire (an arrow, or a value of the wire's kind). */
 export function fitsWire(t: GNodeType, from: WireEnd | null): boolean {
@@ -27,12 +30,14 @@ function score(t: GNodeType, q: string): number {
 }
 
 /** Right-click / wire-drop search box: type to filter, arrows to move, Enter to add. */
-export function BlockSearch({ x, y, from, onPick, onClose }: {
+export function BlockSearch({ x, y, from, onPick, onClose, extras = [], onExtra }: {
   x: number
   y: number
   from: WireEnd | null
   onPick: (t: GNodeType) => void
   onClose: () => void
+  extras?: SearchExtra[]
+  onExtra?: (x: SearchExtra) => void
 }): JSX.Element {
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
@@ -53,7 +58,10 @@ export function BlockSearch({ x, y, from, onPick, onClose }: {
     }
     return NODE_GROUPS.map((g) => ({ title: g.title, types: g.types.filter((t) => fitsWire(t, from)) })).filter((g) => g.types.length > 0)
   }, [query, from])
-  const flat = sections.flatMap((s) => s.types)
+  const shownExtras = extras.filter((x) => !query || x.label.toLowerCase().includes(query) || x.help.toLowerCase().includes(query))
+  /** Extras first, then blocks; `active` counts through both. */
+  const flat: (GNodeType | SearchExtra)[] = [...shownExtras, ...sections.flatMap((s) => s.types)]
+  const choose = (it: GNodeType | SearchExtra): void => (typeof it === 'string' ? onPick(it) : onExtra?.(it))
 
   useEffect(() => setActive(0), [query])
   // Keep the box on screen.
@@ -80,7 +88,7 @@ export function BlockSearch({ x, y, from, onPick, onClose }: {
         onPointerDown={(e) => e.stopPropagation()}
       >
         <div className="bs-search">
-          <Icon name="search" size={14} />
+          <BlockIcon name="search" size={14} />
           <input
             autoFocus
             placeholder={from ? 'Add a block to this wire' : 'Search blocks'}
@@ -91,12 +99,28 @@ export function BlockSearch({ x, y, from, onPick, onClose }: {
               if (e.key === 'Escape') onClose()
               else if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(flat.length - 1, a + 1)) }
               else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(0, a - 1)) }
-              else if (e.key === 'Enter' && flat[active]) onPick(flat[active])
+              else if (e.key === 'Enter' && flat[active]) choose(flat[active])
             }}
           />
         </div>
         <div className="bs-list" ref={list} role="listbox">
           {flat.length === 0 && <p className="hint bs-empty">No blocks match “{q}”.</p>}
+          {shownExtras.length > 0 && (
+            <div>
+              {!query && <div className="bs-group">On the canvas</div>}
+              {shownExtras.map((x) => {
+                const i = flat.indexOf(x)
+                return (
+                  <button key={x.key} role="option" aria-selected={i === active} className={`bs-item extra ${i === active ? 'active' : ''}`}
+                    onMouseMove={() => i !== active && setActive(i)} onClick={() => choose(x)} title={x.help}>
+                    <span className="bs-icon"><BlockIcon name={x.icon} size={13} /></span>
+                    <span>{x.label}</span>
+                    <small>{x.help}</small>
+                  </button>
+                )
+              })}
+            </div>
+          )}
           {sections.map((s) => (
             <div key={s.title || 'results'}>
               {s.title && <div className="bs-group">{s.title}</div>}
@@ -112,7 +136,7 @@ export function BlockSearch({ x, y, from, onPick, onClose }: {
                     onClick={() => onPick(t)}
                     title={NODE_SPECS[t].help}
                   >
-                    <Icon name={t} size={14} />
+                    <span className="bs-icon"><BlockIcon name={t} size={13} /></span>
                     <span>{NODE_SPECS[t].label}</span>
                     <small>{NODE_SPECS[t].help}</small>
                   </button>

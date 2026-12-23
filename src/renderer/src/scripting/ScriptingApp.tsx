@@ -3,13 +3,22 @@ import { ReactFlowProvider } from '@xyflow/react'
 import { useScript, startScriptSync } from './scriptStore'
 import { NodeCanvas, DRAG_TYPE, OBJ_DRAG, type NodeCanvasHandle } from './NodeCanvas'
 import { VariablesPanel, newVariableFor } from './VariablesPanel'
-import { liveValues, NODE_GROUPS, NODE_SPECS, objectsUsed, type Val } from '../core/graph'
+import { checkScript, liveValues, messagesOf, NODE_GROUPS, NODE_SPECS, objectsUsed, type Val } from '../core/graph'
 import { behaviorScript, BEHAVIORS, freeScriptName, newScript, recipeScript, RECIPES, type BehaviorKind, type RecipeKind } from '../core/scripts'
 import { simAt, simInput, worldAt } from '../core/sim'
 import { uid } from '../core/ids'
 import type { NodeGraph, Script, VarType } from '../core/types'
 import { Icon, KIND_ICON } from '../ui/icons'
+import { BlockIcon } from './blockIcons'
+import './scripting.css'
 import { useStore } from '../store'
+
+/** Recipes without an icon of their own borrow a block's. */
+const RECIPE_ICON: Partial<Record<RecipeKind, string>> = {
+  counterText: 'text', wanderAround: 'random', beatPulse: 'beat', beatColor: 'beat', beatFlash: 'effects', fadeIn: 'glideProp', popIn: 'glideSize',
+  glideLoop: 'glideTo', colorFade: 'glideColor', faceCamera: 'lookAt', cameraFollow: 'cameraLookAt', cameraPush: 'cameraZoom', stopwatchText: 'stopwatch',
+  beatHop: 'beatPhase', cloneWave: 'forEachClone'
+}
 
 const fmtTime = (t: number): string => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`
 
@@ -62,6 +71,24 @@ export function ScriptingApp({ docked = false }: { docked?: boolean }): JSX.Elem
 
   // Live values for every block, plus each variable's value right now (`var:<id>`).
   const state = useMemo(() => simAt(s.time), [s.time, s.objects, s.scripts, s.variables, s.fps])
+  // Blocks that ran on this frame. While playing, also the frames skipped since the last update, so
+  // a one-frame event still flashes.
+  const prevTime = useRef(s.time)
+  const ran = useMemo(() => {
+    const out = new Set(state.ran)
+    const fps = s.fps || 30
+    const from = Math.floor(prevTime.current * fps + 1e-6), to = Math.floor(s.time * fps + 1e-6)
+    if (s.playing && to > from + 1 && to - from <= 12) {
+      for (let k = from + 1; k < to; k++) for (const id of simAt(k / fps).ran) out.add(id)
+      simAt(s.time)
+    }
+    prevTime.current = s.time
+    return out
+  }, [state, s.time, s.playing, s.fps])
+  const issues = useMemo(() => {
+    if (!script) return {}
+    return checkScript(script, { variables: s.variables, objects: s.objects.map((o) => o.id), ...messagesOf(s.scripts) })
+  }, [script, s.variables, s.objects, s.scripts])
   const values = useMemo(() => {
     const out: Record<string, Val> = script ? { ...liveValues(script, s.time, worldAt(simInput(), state, s.time), s.fps) } : {}
     for (const v of s.variables) out[`var:${v.id}`] = state.vars[v.id] ?? (v.initial as Val)
@@ -200,14 +227,20 @@ export function ScriptingApp({ docked = false }: { docked?: boolean }): JSX.Elem
                 objects={objects}
                 images={s.images}
                 newVariable={newVariable}
+                cameraId={s.cameraId}
+                issues={issues}
+                ran={ran}
+                playing={s.playing}
+                docked={docked}
               />
               {script.nodes.length === 0 && (
                 <div className="canvas-empty">
                   <p><strong>{script.name}</strong> is empty.</p>
                   <p className="hint">
-                    <strong>Right-click</strong> to find a block. Start with an <strong>event</strong> like On start or
-                    Every few seconds, then drag its arrow to an action like Move by or Set text.
+                    <strong>Right-click</strong> (or double-click) to find a block. Start with an <strong>event</strong> like On start or
+                    Every few seconds, then drag its arrow to an action like Glide to or Set text.
                   </p>
+                  <p className="hint">Or pick a <strong>recipe</strong> on the right to start from a working script.</p>
                 </div>
               )}
             </ReactFlowProvider>
@@ -246,7 +279,7 @@ export function ScriptingApp({ docked = false }: { docked?: boolean }): JSX.Elem
                       s.addScript(r.script, r.variables)
                     }}
                   >
-                    <Icon name={`recipe-${k}`} />
+                    <span className="pi-icon"><BlockIcon name={RECIPE_ICON[k] ?? `recipe-${k}`} /></span>
                     <span>
                       {RECIPES[k].label}
                       <small>{RECIPES[k].help}</small>
@@ -262,7 +295,7 @@ export function ScriptingApp({ docked = false }: { docked?: boolean }): JSX.Elem
               <div className="palette-list compact">
                 {behaviors.map((k) => (
                   <button key={k} className="palette-item" disabled={!target} onClick={() => target && s.addScript(behaviorScript(k, target, uid))}>
-                    <Icon name={k} />
+                    <span className="pi-icon"><BlockIcon name={k} /></span>
                     <span>{BEHAVIORS[k].label}</span>
                   </button>
                 ))}
@@ -286,7 +319,7 @@ export function ScriptingApp({ docked = false }: { docked?: boolean }): JSX.Elem
                     onClick={() => canvas.current?.addAtCenter(t)}
                     title={script ? 'Click to add, or drag onto the canvas' : 'Make a script first'}
                   >
-                    <Icon name={t} />
+                    <span className="pi-icon"><BlockIcon name={t} /></span>
                     <span>
                       {NODE_SPECS[t].label}
                       <small>{NODE_SPECS[t].help}</small>
@@ -298,8 +331,8 @@ export function ScriptingApp({ docked = false }: { docked?: boolean }): JSX.Elem
           ))}
           {q && recipes.length + behaviors.length + groups.length === 0 && <p className="hint">No blocks match “{query}”.</p>}
           <p className="hint palette-tip">
-            Right-click the canvas (or press Shift+A) to search for a block. Arrows decide what happens next; thin
-            wires carry values. Drag a variable onto any input to use it there.
+            Right-click the canvas (or press Shift+A) to search for a block. Thick arrows decide what happens next; thin
+            colored wires carry values. Drag a variable onto any input to use it there. Blocks glow when they run.
           </p>
         </aside>
       </div>
