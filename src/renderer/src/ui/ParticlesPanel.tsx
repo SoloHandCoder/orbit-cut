@@ -70,7 +70,7 @@ export function ParticlesPanel({ obj }: { obj: SceneObject }): JSX.Element {
         </div>
         <label className="check" title="Particles add light, so they glow over dark backgrounds"><input type="checkbox" checked={e.additive} onChange={(ev) => up({ additive: ev.target.checked })} /> Glow</label>
       </div>
-      <div className="fc-grid">
+      <div className="fc-grid two">
         {SLIDERS.map(([k, label, lo, hi, step, tip]) => (
           <Slider key={k} label={label} tip={tip} lo={lo} hi={hi} step={step} value={e[k] as number} onBegin={beginEdit} onChange={(v, f) => up({ [k]: v } as Partial<EmitterSettings>, f)} />
         ))}

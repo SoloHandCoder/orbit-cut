@@ -135,12 +135,12 @@ function Picker(): null {
 function FocusOnSelected(): null {
   const nonce = useStore((s) => s.focusNonce)
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null
-  const first = useRef(true)
+  // Only a new request moves the view: the controls are made again on every switch back from
+  // Camera view, and that must not jump the view to whatever happens to be selected.
+  const seen = useRef(nonce)
   useEffect(() => {
-    if (first.current) {
-      first.current = false
-      return
-    }
+    if (seen.current === nonce) return
+    seen.current = nonce
     const id = useStore.getState().selectedId
     const obj = id ? meshRefs.get(id) : undefined
     if (!obj || !controls) return

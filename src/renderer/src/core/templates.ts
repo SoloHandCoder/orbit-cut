@@ -100,7 +100,7 @@ export function fromTemplate(id: TemplateId): Project {
       const confetti = emitter('confetti', { start: 2.1, end: 2.6, rate: 120, burst: 160 }, { py: -2.8 })
       let star = place(newObject('star', { name: 'Star', color: '#fe2c55', finish: 'glossy' }), { px: 0.95, py: 2.35, sx: 0.4, sy: 0.4, sz: 0.4 })
       star = keys(trans(star, 'popIn', 0.5, 0.5), 'rz', [[0.5, 0], [6, 200]], EASE_PRESETS.Linear)
-      setCam(effects(keys(cam(), 'pz', [[0, 8.5], [6, 7.2]]), { vignette: 0.3, contrast: 0.1, bloom: 0.4 }))
+      setCam(effects(keys(cam(), 'pz', [[0, 8.5], [6, 7.2]]), { vignette: 0.3, contrast: 0.1 }))
       p.objects.push(hook, big, sub, star, confetti)
       break
     }
@@ -118,7 +118,7 @@ export function fromTemplate(id: TemplateId): Project {
       let gem = place(newObject('gem', { name: 'Gem', color: '#ffb000', finish: 'metal' }), { py: -2.2, sx: 0.8, sy: 0.8, sz: 0.8 })
       gem = keys(trans(gem, 'spiralIn', 0.6, 1.1), 'ry', [[0, 0], [7, 360]], EASE_PRESETS.Linear)
       const sparks = emitter('sparks', { start: 1.5, rate: 70 }, { py: -2.2 })
-      setCam(effects(cam(), { bloom: 0.9, vignette: 0.35, warmth: 0.15 }))
+      setCam(effects(cam(), { bloom: 0.5, vignette: 0.35, warmth: 0.15 }))
       p.objects.push(q, fact, more, gem, sparks)
       break
     }
@@ -137,7 +137,7 @@ export function fromTemplate(id: TemplateId): Project {
       let c = cam()
       const { points } = shapePoints('reveal', [0, 0.2, 0], 7, 0.3)
       c = { ...c, camPath: { enabled: true, points, start: 0, end: 2.6, ease: { ...EASE_PRESETS['Ease out'] }, look: 'target', lookAtId: name.id, closed: false } }
-      setCam(effects(keys(c, 'bloom', [[1.5, 0], [1.9, 1.8], [2.8, 0.6]]), { vignette: 0.45, contrast: 0.15 }))
+      setCam(effects(keys(c, 'bloom', [[1.5, 0.1], [1.9, 0.5], [2.8, 0.15]]), { vignette: 0.45, contrast: 0.15 }))
       p.objects.push(ring, name, tag, sparks, dust)
       break
     }

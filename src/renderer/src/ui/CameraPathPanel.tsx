@@ -119,7 +119,7 @@ export function CameraPathPanel({ obj }: { obj: SceneObject }): JSX.Element {
                 if (view !== 'free') useStore.getState().set({ view: 'free' })
               }}>{p.map((v) => v.toFixed(1)).join(', ')}</span>
               {active === i && (
-                <span className="fc-row">
+                <span className="fc-edit" aria-label={`Point ${i + 1} position`}>
                   {[0, 1, 2].map((k) => (
                     <NumberField key={k} value={p[k]} step={0.1} digits={2} onBegin={beginEdit} onChange={(v, f) => movePathPoint(i, p.map((q, j) => (j === k ? v : q)) as Vec3, f)} />
                   ))}
