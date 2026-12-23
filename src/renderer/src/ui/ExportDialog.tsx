@@ -85,6 +85,16 @@ export function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element 
   const samples = useRef<[number, number][]>([])
   const tally = useRef({ cpu: 0, n: 0, peakMemory: 0, bytes: 0 })
   const running = phase.kind === 'running'
+  // Esc closes the dialog, unless a video is being made.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || running || document.querySelector('.menu, .color-pop')) return
+      e.stopPropagation()
+      onClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [running, onClose])
   useEffect(() => {
     if (!running) return
     let alive = true

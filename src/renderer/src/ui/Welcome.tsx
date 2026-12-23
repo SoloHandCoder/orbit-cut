@@ -5,8 +5,8 @@ import { TEMPLATES, type TemplateId } from '../core/templates'
 import type { RecoveryMeta } from '../../../shared/ipc'
 import { Icon } from './icons'
 import { ago } from './settings/SettingsDialog'
+import { forgetThumb, thumbOf } from './thumbs'
 
-const TEMPLATE_ICON: Record<TemplateId, string> = { blank: 'file', title: 'typeOn', kinetic: 'zoom', spin: 'spin' }
 
 /** "C:\Users\me\Videos\clips\x.orbit" -> "…\Videos\clips": enough to tell projects apart. */
 export function shortFolder(p: string): string {
@@ -51,12 +51,12 @@ export function Welcome(): JSX.Element | null {
     <div className="welcome-bg">
       <div className="welcome" role="dialog" aria-label="Start">
         <header className="welcome-head">
-          <img src="./icon.png" alt="" width={44} height={44} />
+          <img src="./icon.png" alt="" width={48} height={48} />
           <div>
             <h1>Orbit Cut</h1>
-            <p className="muted">Start something new or pick up where you left off.</p>
+            <p className="muted">Make short 3D clips: pick a starting point, or pick up where you left off.</p>
           </div>
-          <button className="icon-btn" onClick={() => set({ welcomeOpen: false })} title="Close (Esc)"><Icon name="close" /></button>
+          <button className="icon-btn" onClick={() => set({ welcomeOpen: false })} title="Close (Esc)" aria-label="Close"><Icon name="close" /></button>
         </header>
 
         {recovery && (
@@ -73,36 +73,51 @@ export function Welcome(): JSX.Element | null {
 
         <div className="welcome-cols">
           <section>
-            <h2>New</h2>
+            <h2>Start new</h2>
             <div className="templates">
               {TEMPLATES.map((t) => (
                 <button key={t.id} className="template" onClick={() => s.newFromTemplate(t.id)}>
-                  <span className={`template-art t-${t.id}`}><Icon name={TEMPLATE_ICON[t.id]} size={22} /></span>
-                  <strong>{t.name}</strong>
-                  <span className="muted">{t.blurb}</span>
+                  <span className={`template-art t-${t.id}`} aria-hidden>
+                    <TemplateArt id={t.id} />
+                  </span>
+                  <span className="template-text">
+                    <strong>{t.name}</strong>
+                    <span className="muted">{t.blurb}</span>
+                  </span>
                 </button>
               ))}
             </div>
-            <button className="open-btn" onClick={() => s.open()}><Icon name="folder" /> Open a project…</button>
           </section>
-          <section>
-            <h2>Recent</h2>
+          <section className="welcome-recent">
+            <div className="welcome-sub">
+              <h2>Recent</h2>
+              <button className="tb-btn small" onClick={() => s.open()} title="Open project (Ctrl+O)"><Icon name="folder" size={14} /> Open…</button>
+            </div>
             {settings.recent.length === 0 ? (
-              <p className="muted empty">Projects you open or save show up here.</p>
+              <div className="recent-empty">
+                <Icon name="clock" size={22} />
+                <p className="muted empty">Projects you open or save show up here.</p>
+              </div>
             ) : (
               <ul className="recent">
-                {settings.recent.map((r) => (
-                  <li key={r.path}>
-                    <button className="recent-open" onClick={() => s.openPath(r.path)} title={r.path}>
-                      <strong>{r.name}</strong>
-                      <span className="muted">{shortFolder(r.path)}</span>
-                      <span className="faint">{ago(r.openedAt)}</span>
-                    </button>
-                    <button className="icon-btn recent-x" onClick={() => window.api.removeRecent(r.path)} title="Remove from list" aria-label={`Remove ${r.name} from recent`}>
-                      <Icon name="close" size={14} />
-                    </button>
-                  </li>
-                ))}
+                {settings.recent.map((r) => {
+                  const thumb = thumbOf(r.path)
+                  return (
+                    <li key={r.path}>
+                      <button className="recent-open" onClick={() => s.openPath(r.path)} title={r.path}>
+                        <span className="recent-thumb">{thumb ? <img src={thumb} alt="" /> : <Icon name="file" size={16} />}</span>
+                        <span className="recent-text">
+                          <strong>{r.name}</strong>
+                          <span className="muted">{shortFolder(r.path)}</span>
+                        </span>
+                        <span className="faint">{ago(r.openedAt)}</span>
+                      </button>
+                      <button className="icon-btn recent-x" onClick={() => { forgetThumb(r.path); window.api.removeRecent(r.path) }} title="Remove from list" aria-label={`Remove ${r.name} from recent`}>
+                        <Icon name="close" size={14} />
+                      </button>
+                    </li>
+                  )
+                })}
               </ul>
             )}
           </section>
@@ -113,9 +128,55 @@ export function Welcome(): JSX.Element | null {
             <input type="checkbox" checked={settings.showWelcome} onChange={(e) => update({ showWelcome: e.target.checked })} />
             Show this when Orbit Cut starts
           </label>
+          <span className="welcome-tip muted"><kbd>Ctrl</kbd>+<kbd>P</kbd> finds any command</span>
           <button onClick={() => set({ welcomeOpen: false })}>Start with a blank project</button>
         </footer>
       </div>
     </div>
+  )
+}
+
+/** Little pictures of what each template makes. */
+function TemplateArt({ id }: { id: TemplateId }): JSX.Element {
+  if (id === 'blank') {
+    return (
+      <svg viewBox="0 0 160 90" width="100%" height="100%">
+        <g stroke="currentColor" strokeWidth="1" opacity=".35">
+          {[20, 40, 60, 80, 100, 120, 140].map((x) => <line key={x} x1={x} y1="58" x2={80 + (x - 80) * 2.2} y2="96" />)}
+          <line x1="0" y1="66" x2="160" y2="66" /><line x1="0" y1="78" x2="160" y2="78" />
+        </g>
+        <g transform="translate(80 38)" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" opacity=".8">
+          <rect x="-14" y="-9" width="20" height="16" rx="3" /><path d="M6 -4l9 -5v16l-9 -5z" />
+        </g>
+      </svg>
+    )
+  }
+  if (id === 'title') {
+    return (
+      <svg viewBox="0 0 160 90" width="100%" height="100%">
+        <rect x="38" y="30" width="84" height="12" rx="3" fill="#fff" opacity=".95" />
+        <rect x="56" y="48" width="48" height="6" rx="3" fill="#fff" opacity=".55" />
+        <rect x="123" y="29" width="2" height="14" fill="#ffd36e" />
+      </svg>
+    )
+  }
+  if (id === 'kinetic') {
+    return (
+      <svg viewBox="0 0 160 90" width="100%" height="100%" fontFamily="Arial Black, sans-serif" fontWeight="900">
+        <text x="20" y="40" fontSize="15" fill="#fff" opacity=".45" transform="rotate(-6 20 40)">BIG</text>
+        <text x="56" y="56" fontSize="24" fill="#fff">BOLD</text>
+        <text x="118" y="38" fontSize="12" fill="#ffd36e" transform="rotate(8 118 38)">NOW</text>
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 160 90" width="100%" height="100%">
+      <ellipse cx="80" cy="66" rx="34" ry="6" fill="#000" opacity=".25" />
+      <g fill="none" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round">
+        <path d="M80 18l20 11v22l-20 11-20-11V29z" fill="#ffffff22" />
+        <path d="M60 29l20 11 20-11M80 40v22" />
+      </g>
+      <path d="M44 44a40 12 0 0 0 72 0" fill="none" stroke="#fff" strokeWidth="1.4" strokeDasharray="3 4" opacity=".6" />
+    </svg>
   )
 }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 
 /** Number input you can also drag horizontally to scrub (like Blender). */
-export function NumberField({ value, onChange, onBegin, step = 0.1, digits = 2, min, max }: {
+export function NumberField({ value, onChange, onBegin, step = 0.1, digits = 2, min, max, title }: {
+  title?: string
   value: number
   onChange: (v: number, final: boolean) => void
   onBegin?: () => void
@@ -20,6 +21,7 @@ export function NumberField({ value, onChange, onBegin, step = 0.1, digits = 2, 
   return (
     <input
       className="num"
+      title={title}
       value={text}
       onChange={(e) => setText(e.target.value)}
       onFocus={() => setEditing(true)}
@@ -31,6 +33,15 @@ export function NumberField({ value, onChange, onBegin, step = 0.1, digits = 2, 
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          // Nudge by one step (Shift: ten, Alt: a tenth), like other 3D apps.
+          e.preventDefault()
+          const base = parseFloat(text)
+          const mult = e.shiftKey ? 10 : e.altKey ? 0.1 : 1
+          const v = clamp(+((Number.isFinite(base) ? base : value) + (e.key === 'ArrowUp' ? 1 : -1) * step * mult).toFixed(digits))
+          setText(v.toFixed(digits))
+          onChange(v, true)
+        }
         if (e.key === 'Escape') {
           setText(value.toFixed(digits))
           setEditing(false)
