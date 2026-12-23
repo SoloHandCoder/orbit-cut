@@ -100,6 +100,7 @@ const settle = async (...locs) => {
 const drag = async (from, to) => {
   const [a, b] = await settle(from, to)
   await sw.mouse.move(a.x + a.width / 2, a.y + a.height / 2)
+  await sw.waitForTimeout(80)
   await sw.mouse.down()
   await sw.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 })
   await sw.mouse.up()
@@ -286,6 +287,139 @@ await shot(page, '04-main-window')
   await sw.keyboard.press('Control+z')
   await sw.waitForTimeout(300)
   check((await scriptNamed('Color loop')).nodes.length === before, 'undo removes it again')
+}
+
+// ---- 9b. Editing: copy/paste between scripts, box select, frames, notes, tidy up, wire cutting
+{
+  await sw.click('.script-row >> text=Color loop')
+  await sw.waitForTimeout(500)
+  await sw.click('.canvas-tools >> text=Fit all')
+  await sw.waitForTimeout(500)
+  // Blocks that ran on this frame glow: Every few seconds fires exactly at 1s.
+  await S(() => window.__orbit.getState().setTime(1))
+  await sw.waitForTimeout(400)
+  check(await node(every.id).locator('.gnode.ran').count() === 1 && await node(setc.id).locator('.gnode.ran').count() === 1, 'at 1s the event and the blocks it ran are lit up')
+  check(await sw.locator('.react-flow__edge.firing').count() >= 2, 'and the arrows it followed too')
+  await S(() => window.__orbit.getState().setTime(1.5))
+  await sw.waitForTimeout(400)
+  check(await sw.locator('.gnode.ran').count() === 0, 'at 1.5s nothing ran, nothing is lit')
+
+  // Copy a block, paste it into another script.
+  const [hb] = await settle(node(setc.id))
+  await sw.mouse.click(hb.x + 60, hb.y + 12)
+  await sw.keyboard.press('Control+c')
+  await sw.click('.script-row >> text=Ball start')
+  await sw.waitForTimeout(500)
+  const before = (await scriptNamed('Ball start')).nodes.length
+  const pp = await sw.locator('.react-flow__pane').boundingBox()
+  await sw.mouse.move(pp.x + pp.width * 0.5, pp.y + pp.height * 0.75)
+  await sw.mouse.click(pp.x + pp.width * 0.5, pp.y + pp.height * 0.75)
+  await sw.keyboard.press('Control+v')
+  await sw.waitForTimeout(400)
+  let ball = await scriptNamed('Ball start')
+  check(ball.nodes.length === before + 1 && ball.nodes.at(-1).type === 'setColor' && ball.nodes.at(-1).data.$color === colorVar.id, 'Ctrl+C in one script, Ctrl+V in another pastes the block (with its variable)')
+  await sw.keyboard.press('Control+d')
+  await sw.waitForTimeout(400)
+  check((await scriptNamed('Ball start')).nodes.length === before + 2, 'Ctrl+D duplicates the pasted block')
+  await sw.keyboard.press('Control+z')
+  await sw.waitForTimeout(300)
+  check((await scriptNamed('Ball start')).nodes.length === before + 1, 'Ctrl+Z undoes the duplicate')
+
+  // The pasted block nothing starts gets a warning; a Move by without an object an error.
+  check(await sw.locator('.gnode-issue.warn').count() >= 1, 'a block nothing starts shows a warning badge')
+  await sw.click('.canvas-tools >> text=Fit all')
+  await sw.waitForTimeout(400)
+  await sw.mouse.click(pp.x + pp.width * 0.2, pp.y + pp.height * 0.85, { button: 'right' })
+  await sw.waitForSelector('.bs-box')
+  await sw.keyboard.type('move by')
+  await sw.keyboard.press('Enter')
+  await sw.waitForTimeout(400)
+  check(await sw.locator('.gnode-issue.error').count() >= 1 && await sw.isVisible('.canvas-issues >> text=Pick an object'), 'a Move by with no object shows an error badge and a friendly message')
+  await sw.click('.canvas-issues >> text=Show me')
+  await sw.waitForTimeout(400)
+  check(await sw.locator('.react-flow__node.selected').count() === 1, '"Show me" selects the block that needs a look')
+
+  // Box select by dragging across empty space, then frame the selection.
+  await sw.click('.canvas-tools >> text=Fit all')
+  await sw.waitForTimeout(500)
+  await sw.mouse.move(pp.x + 8, pp.y + 60)
+  await sw.mouse.down()
+  await sw.mouse.move(pp.x + pp.width - 8, pp.y + pp.height - 8, { steps: 10 })
+  await sw.mouse.up()
+  await sw.waitForTimeout(300)
+  ball = await scriptNamed('Ball start')
+  const selCount = await sw.locator('.react-flow__node.selected').count()
+  check(selCount === ball.nodes.length, `dragging across empty space selects the blocks in the box (${selCount} of ${ball.nodes.length})`)
+  await sw.keyboard.press('Control+g')
+  await sw.waitForTimeout(400)
+  ball = await scriptNamed('Ball start')
+  check(ball.nodes.some((n) => n.type === 'frame' && n.data.w > 200), 'Ctrl+G puts a frame around them')
+
+  // Right-click search offers a note.
+  await sw.mouse.click(pp.x + pp.width * 0.9, pp.y + pp.height * 0.15, { button: 'right' })
+  await sw.waitForSelector('.bs-box')
+  await sw.keyboard.type('note')
+  await sw.keyboard.press('Enter')
+  await sw.waitForTimeout(400)
+  ball = await scriptNamed('Ball start')
+  const note = ball.nodes.find((n) => n.type === 'note')
+  check(!!note, 'the block search adds a sticky note')
+  await node(note.id).locator('textarea').fill('Moves the ball to its spot')
+  await sw.click('.react-flow__pane', { position: { x: pp.width - 40, y: 70 } })
+  await sw.waitForTimeout(300)
+  check((await scriptNamed('Ball start')).nodes.find((n) => n.id === note.id).data.text === 'Moves the ball to its spot', 'typing in the note saves its text')
+
+  // Tidy up the colour loop: blocks laid out left to right along the arrows.
+  await sw.click('.script-row >> text=Color loop')
+  await sw.waitForTimeout(500)
+  await sw.click('.canvas-tools >> text=Tidy up')
+  await sw.waitForTimeout(500)
+  sc = await scriptNamed('Color loop')
+  const px = (id) => sc.nodes.find((n) => n.id === id).position.x
+  check(px(every.id) < px(shift.id) && px(shift.id) < px(setc.id), 'Tidy up lays the chain out left to right')
+
+  // Alt+click a wire removes it; Ctrl+Z puts it back.
+  await sw.click('.canvas-tools >> text=Fit all')
+  await sw.waitForTimeout(500)
+  const edgesBefore = sc.edges.length
+  const wire = sw.locator(`.react-flow__edge.flow`).first()
+  const wb = await wire.locator('.react-flow__edge-interaction').boundingBox()
+  await sw.keyboard.down('Alt')
+  await sw.mouse.click(wb.x + wb.width / 2, wb.y + wb.height / 2)
+  await sw.keyboard.up('Alt')
+  await sw.waitForTimeout(300)
+  check((await scriptNamed('Color loop')).edges.length === edgesBefore - 1, 'Alt+click on a wire removes it')
+  await sw.keyboard.press('Control+z')
+  await sw.waitForTimeout(300)
+  check((await scriptNamed('Color loop')).edges.length === edgesBefore, 'Ctrl+Z puts the wire back')
+  await shot(sw, '05-editing')
+}
+
+// ---- 9c. New blocks: Glide back and forth moves the ball smoothly; Pop in grows the score
+{
+  await sw.locator('select[aria-label="Recipes for"]').selectOption({ label: 'Ball' })
+  await sw.click('.palette-item >> text=Glide back and forth')
+  await sw.waitForTimeout(400)
+  const g = (await scripts()).at(-1)
+  check(g.nodes.filter((n) => n.type === 'glideTo').length === 2, 'Glide back and forth recipe uses two Glide to blocks')
+  const xs = await Promise.all([0, 0.5, 1, 2].map(async (t) => (await at(sphere, t)).px))
+  // (Ball start puts it at -3 first; the glide starts from there.)
+  check(xs[1] > xs[0] + 0.5 && xs[1] < 4.9 && Math.abs(xs[2] - 5) < 0.05 && Math.abs(xs[3] - 3) < 0.05, `the ball glides smoothly to 5, then back to 3 (${xs.map((x) => x.toFixed(2)).join(', ')})`)
+  // A camera block added from the search starts with the camera picked.
+  await sw.click('.canvas-tools >> text=Fit all')
+  await sw.waitForTimeout(400)
+  const pp = await sw.locator('.react-flow__pane').boundingBox()
+  await sw.mouse.click(pp.x + pp.width * 0.5, pp.y + pp.height * 0.85, { button: 'right' })
+  await sw.waitForSelector('.bs-box')
+  await sw.keyboard.type('zoom camera')
+  await sw.keyboard.press('Enter')
+  await sw.waitForTimeout(400)
+  const zoom = (await scripts()).at(-1).nodes.at(-1)
+  const camId = await S(() => window.__orbit.getState().project.cameraId)
+  check(zoom.type === 'cameraZoom' && zoom.data.obj === camId, 'Zoom camera starts with the camera picked')
+  await shot(sw, '06-glide')
+  await sw.click(`button[aria-label="Delete ${g.name}"]`)
+  await sw.waitForTimeout(300)
 }
 
 await S(() => window.__orbit.getState().setTime(0))
